@@ -301,3 +301,18 @@ test_config_list_shows_prompt_segments_key() {
         assert_match "prompt.segments" "$out" "la liste affiche prompt.segments"
     )
 }
+
+test_config_file_wins_over_preset_variable_but_absent_key_keeps_it() {
+    (
+        CHEZMOI_CONFIG_DIR=$(mktemp -d)
+        CHEZMOI_CONFIG_FILE="$CHEZMOI_CONFIG_DIR/config"
+        CHEZMOI_PROMPT_THEME=agnoster
+        _chezmoi_config_load_all keep
+        assert_eq agnoster "$CHEZMOI_PROMPT_THEME" "démarrage, clé absente du fichier: variable posée par l'utilisateur conservée"
+        printf 'prompt.theme=agnoster\nprompt.theme=minimal' > "$CHEZMOI_CONFIG_FILE"
+        _chezmoi_config_load_all keep
+        assert_eq minimal "$CHEZMOI_PROMPT_THEME" "clé présente: le fichier gagne (dernière ligne, même sans saut de ligne final)"
+        _chezmoi_config_unset prompt.theme >/dev/null
+        assert_eq default "$CHEZMOI_PROMPT_THEME" "'config unset' revient au défaut"
+    )
+}
