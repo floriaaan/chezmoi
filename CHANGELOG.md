@@ -6,6 +6,7 @@ Mise à niveau : fiabilité, sécurité, vitesse. Aucun nom de commande, d'optio
 Ce que vous verrez changer :
 - fix: `gtag` — le numéro part aussi des tags d'origin, `v1.4.2` compte comme `1.4.2` (numéro proposé toujours sans préfixe) ; la question rappelle « dernier → nouveau » ; un tag de production depuis `staging` est signalé ; `--rc` avec `--dev`, ou `major` avec `patch`, sont refusés ; rien n'est supprimé avant l'accord ; un envoi raté ne laisse pas de tag local ; sans réponse possible (script), c'est non. Entrée = oui, comme avant
 - fix: `ssh` — le `~/.bashrc` du serveur est chargé avant la configuration embarquée (`CHEZMOI_SSH_NO_BASHRC=1` revient au comportement précédent) ; options groupées comprises (`-vp 2222`, `-Ai clé`, `-fN`) ; `-O`, `-W`, `-s` et `-o RemoteCommand` laissés intacts ; `ssh-chezmoi-test` ne classe plus un hôte injoignable comme incompatible
+- fix: `appssh` — sous macOS (bash 3.2), arrêter un double tunnel (`appssh a b -r db`) ferme bien les deux ; ils restaient ouverts
 - fix: `extract` — demande avant de remplacer un fichier existant ; sans réponse possible, n'extrait rien
 - fix: `ports`/`kport` — fonctionnent sur macOS (`lsof`) ; erreur explicite si aucun outil n'est utilisable
 - fix: `dprune` — docker demande confirmation (`dprune -f` pour s'en passer)
