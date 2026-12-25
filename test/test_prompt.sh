@@ -56,6 +56,12 @@ test_prompt_ssh_marker_on_remote() {
     )
 }
 
+## Les segments se rendent dans _PROMPT_SEG (cf. prompt.sh) : appelle le segment et imprime son rendu.
+_prompt_seg() {
+    "$@"
+    printf '%s' "$_PROMPT_SEG"
+}
+
 _prompt_render() {
     if [ -n "$ZSH_VERSION" ]; then
         _chezmoi_precmd
@@ -123,7 +129,7 @@ test_agnoster_context_hidden_locally_non_root() {
         fi
         _CHEZMOI_IS_SSH=0
         local out
-        out=$(_agnoster_context_segment)
+        out=$(_prompt_seg _agnoster_context_segment)
         assert_eq "" "$out" "contexte masqué en local (non-ssh, non-root), comme le vrai agnoster"
     )
 }
@@ -132,38 +138,38 @@ test_agnoster_context_shown_over_ssh() {
     (
         _CHEZMOI_IS_SSH=1
         local out
-        out=$(_agnoster_context_segment)
+        out=$(_prompt_seg _agnoster_context_segment)
         assert_match '▶' "$out" "contexte affiché en session ssh"
     )
 }
 
 test_agnoster_dir_segment_always_shown() {
     local out
-    out=$(_agnoster_dir_segment)
+    out=$(_prompt_seg _agnoster_dir_segment)
     assert_match '▶' "$out" "le segment chemin est toujours affiché"
 }
 
 test_agnoster_status_segment_hidden_on_success() {
     local out
-    out=$(_agnoster_status_segment 0)
+    out=$(_prompt_seg _agnoster_status_segment 0)
     assert_eq "" "$out" "pas de segment statut quand la commande précédente a réussi"
 }
 
 test_agnoster_status_segment_shown_on_failure() {
     local out
-    out=$(_agnoster_status_segment 1)
+    out=$(_prompt_seg _agnoster_status_segment 1)
     assert_match '✘ 1' "$out" "segment statut affiché avec le code de sortie en cas d'échec"
 }
 
 test_exitcode_segment_hidden_on_success() {
     local out
-    out=$(_exitcode_segment 0)
+    out=$(_prompt_seg _exitcode_segment 0)
     assert_eq "" "$out" "segment exitcode: rien affiché quand la commande précédente a réussi"
 }
 
 test_exitcode_segment_shown_on_failure() {
     local out
-    out=$(_exitcode_segment 1)
+    out=$(_prompt_seg _exitcode_segment 1)
     assert_match '✘ 1' "$out" "segment exitcode: code de sortie affiché en cas d'échec"
 }
 
@@ -173,7 +179,7 @@ test_node_segment_hidden_outside_node_project() {
         tmp=$(mktemp -d)
         cd "$tmp" || exit 1
         local out
-        out=$(_node_segment)
+        out=$(_prompt_seg _node_segment)
         assert_eq "" "$out" "segment node: rien affiché hors répertoire projet node (pas de package.json/.nvmrc)"
     )
 }
@@ -186,8 +192,10 @@ test_node_segment_shown_with_package_json() {
         cd "$tmp" || exit 1
         : > package.json
         local out
-        out=$(_node_segment)
-        assert_match 'v[0-9]' "$out" "segment node: affiche la version quand package.json est présent"
+        out=$(_prompt_seg _node_segment)
+        _node_segment
+        assert_match '^v[0-9]' "$_PV_NODE" "segment node: affiche la version quand package.json est présent"
+        assert_match '\$\{_PV_NODE\}' "$out" "segment node: version référencée dans le segment"
     )
 }
 
@@ -241,8 +249,10 @@ test_git_segment_minimal_shows_branch_no_ahead_behind() {
         git config user.name "test"
         git commit -q --allow-empty -m "init"
         branch=$(git symbolic-ref --short HEAD)
-        out=$(_git_segment_minimal)
-        assert_match "$branch" "$out" "segment git minimal affiche la branche"
+        out=$(_prompt_seg _git_segment_minimal)
+        _git_segment_minimal
+        assert_eq "$branch" "$_PV_GIT" "segment git minimal affiche la branche"
+        assert_match '\$\{_PV_GIT\}' "$out" "segment git minimal: branche référencée, jamais recopiée dans le prompt"
         assert_not_match "↑" "$out" "segment git minimal n'affiche pas ahead/behind"
     )
 }

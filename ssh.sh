@@ -103,14 +103,14 @@ _ssh_cache_set() {
 ## demandé : le fichier local délimite chaque thème entre "## chezmoi:theme-begin <nom>" et
 ## "## chezmoi:theme-end <nom>" (cf. prompt.sh/prompt.zsh) précisément pour permettre ce filtrage ;
 ## le rendu des thèmes non sélectionnés n'a aucune utilité côté distant et ne fait qu'alourdir la
-## charge utile embarquée dans la commande ssh.
+## charge utile embarquée dans la commande ssh. Les lignes de commentaire "##" aussi sont retirées.
 _ssh_prompt_filter_theme() {
     emulate -L bash 2>/dev/null
     local file="$1" theme="$2"
     awk -v theme="$theme" '
         /^## chezmoi:theme-begin / { skip = ($3 != theme); next }
         /^## chezmoi:theme-end /   { skip = 0; next }
-        !skip
+        !skip && !/^[[:space:]]*##/
     ' "$file"
 }
 

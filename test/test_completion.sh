@@ -500,7 +500,6 @@ test_docker_prompt_segment_hides_wsl_stub_message() {
     (
         PATH="$(_test_wsl_docker_stub):$PATH"
         if [ -n "$ZSH_VERSION" ]; then source "$_test_repo_dir/prompt.zsh"; else source "$_test_repo_dir/prompt.sh"; fi
-        _docker_cache_time=0
         _docker_refresh_cache
         assert_eq "" "$_docker_cache_ctx" "stub WSL docker -> pas de contexte affiché dans le segment"
     )
