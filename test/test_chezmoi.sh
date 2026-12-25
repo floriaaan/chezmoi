@@ -11,7 +11,8 @@ _test_repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 ## sourcés après ce fichier (pollution suivant l'ordre de découverte de compgen -A function, qui
 ## n'est pas garanti être l'ordre alphabétique des fichiers test_*.sh).
 _test_chezmoi_orig_xdg_config_home="$XDG_CONFIG_HOME"
-export XDG_CONFIG_HOME=$(mktemp -d)
+XDG_CONFIG_HOME=$(mktemp -d)
+export XDG_CONFIG_HOME
 source "$_test_repo_dir/chezmoi.sh"
 export XDG_CONFIG_HOME="$_test_chezmoi_orig_xdg_config_home"
 
@@ -245,6 +246,7 @@ test_chezmoi_prompt_set_joins_bare_args_with_space() {
 test_chezmoi_prompt_unset_resets_to_theme_default() {
     (
         CHEZMOI_CONFIG_DIR=$(mktemp -d)
+        # shellcheck disable=SC2034  # lue par config.sh
         CHEZMOI_CONFIG_FILE="$CHEZMOI_CONFIG_DIR/config"
         chezmoi prompt dir >/dev/null
         chezmoi prompt unset >/dev/null
@@ -303,6 +305,14 @@ test_version_newer_compares_numerically_per_field() {
     assert_failure "1.9.0 < 1.9.1" -- _chezmoi_version_newer 1.9.0 1.9.1
 }
 
+test_is_version_rejects_anything_but_a_number() {
+    assert_success "1.10.0 est un numéro de version" -- _chezmoi_is_version 1.10.0
+    assert_failure "vide rejeté" -- _chezmoi_is_version ""
+    assert_failure "texte rejeté" -- _chezmoi_is_version "<html>"
+    assert_failure "plusieurs lignes rejetées, même si la première est valide" -- _chezmoi_is_version "1.2.3"$'\n'"autre"
+    assert_failure "suffixe rejeté" -- _chezmoi_is_version "1.2.3 x"
+}
+
 ## Source le barrel dans un HOME jetable (cache "dernier check" frais -> aucun curl lancé) avec le
 ## fichier de version distante donné, et affiche la notice du premier prompt obtenue.
 _test_update_notice_for() {
@@ -338,4 +348,26 @@ test_update_notice_hidden_without_cached_remote_version() {
     local out
     out=$(_test_update_notice_for "")
     assert_eq "" "$out" "aucun fetch encore fait (fichier absent) -> pas de notice"
+}
+
+test_chezmoi_loads_when_cd_prints() {
+    local s avant
+    for s in bash zsh; do
+        command -v "$s" >/dev/null 2>&1 || continue
+        for avant in 'chpwd() { ls; }' 'cd() { builtin cd "$@" && ls; }' "CDPATH='$_test_repo_dir/..'"; do
+            assert_success "$s: chargement malgré « $avant »" -- env HOME="$(mktemp -d)" CHEZMOI_NO_UPDATE_CHECK=1 "$s" -c \
+                "$avant; builtin cd '$_test_repo_dir/..'; . '${_test_repo_dir##*/}/chezmoi.sh'; typeset -f gtag >/dev/null"
+        done
+    done
+}
+
+test_chezmoi_zsh_sees_completions_added_after_compinit() {
+    command -v zsh >/dev/null 2>&1 || { _test_skip "zsh absent"; return 0; }
+    local h avant
+    h=$(mktemp -d)
+    mkdir "$h/comp"
+    echo '#compdef montruc' > "$h/comp/_montruc"
+    avant="autoload -Uz compinit; compinit -u"
+    assert_match "_montruc" "$(HOME="$h" ZDOTDIR="$h" CHEZMOI_NO_UPDATE_CHECK=1 zsh -fc "$avant; fpath+=('$h/comp'); . '$_test_repo_dir/chezmoi.sh'; echo \$_comps[montruc]" 2>&1)" "zsh: complétion ajoutée après compinit prise en compte"
+    assert_eq "" "$(HOME="$h" ZDOTDIR="$h" CHEZMOI_NO_UPDATE_CHECK=1 zsh -fc "$avant; compinit() { echo RELANCE; }; . '$_test_repo_dir/chezmoi.sh'" 2>&1)" "zsh: compinit déjà à jour, pas relancé"
 }

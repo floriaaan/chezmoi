@@ -3,9 +3,8 @@
 ## car certaines options d'historique doivent être posées avant tout le reste.
 
 if [ -n "$ZSH_VERSION" ]; then
-    setopt EXTENDED_GLOB
-
     HISTSIZE=50000
+    # shellcheck disable=SC2034  # variable de zsh
     SAVEHIST=50000
     HISTFILE="${HISTFILE:-$HOME/.zsh_history}"
 
@@ -17,6 +16,7 @@ if [ -n "$ZSH_VERSION" ]; then
     setopt INC_APPEND_HISTORY   # écriture immédiate après chaque commande
     setopt HIST_VERIFY          # relit une expansion d'historique avant exécution
 
+    # shellcheck disable=SC2034  # variable de zsh
     HISTORY_IGNORE="(ls|cd|pwd|exit|clear|history)"
 
     if [[ -o interactive ]]; then
@@ -45,9 +45,11 @@ else
         history -c
         history -r
     }
+    ## Un ";" final déjà présent donnerait ";;" : erreur de syntaxe à chaque prompt.
+    { PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"; } 2>/dev/null
     case ";${PROMPT_COMMAND};" in
         *";_chezmoi_history_sync;"*) ;;
-        *) PROMPT_COMMAND="${PROMPT_COMMAND}${PROMPT_COMMAND:+;}_chezmoi_history_sync" ;;
+        *) { PROMPT_COMMAND="${PROMPT_COMMAND}${PROMPT_COMMAND:+;}_chezmoi_history_sync"; } 2>/dev/null ;;
     esac
 
     if [[ $- == *i* ]]; then

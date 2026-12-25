@@ -68,6 +68,7 @@ add_host() {
     hosts+=("$1")
 }
 
+# shellcheck disable=SC2053  # comparaison par motif voulue : "Host *-dev" est un motif
 host_matches() {
     local host="$1" pattern matched=0
     shift
@@ -112,6 +113,7 @@ discover_ssh_hosts() {
                 fi
                 for pattern in "${args[@]}"; do
                     [[ -n "$pattern" ]] || continue
+                    # shellcheck disable=SC2088  # on cherche ici un ~ littéral du fichier
                     case "$pattern" in
                         '~/'*) pattern="$HOME/${pattern:2}" ;;
                         '~'*) fail "Unsupported Include home expansion: $pattern" ;;
@@ -133,10 +135,12 @@ discover_ssh_hosts() {
 }
 
 run_two_tunnels() {
-    local target tunnel_pid tunnel_status ready=0
-    local -a tunnel_pids=('')
+    local target
+    # Global on purpose: Bash 3.2 (macOS) runs the EXIT trap once locals are gone,
+    # which left the tunnels open.
+    tunnel_pids=('')
     cleanup_tunnels() {
-        trap - CHLD
+        local tunnel_pid
         for tunnel_pid in "${tunnel_pids[@]:1}"; do
             kill "$tunnel_pid" 2>/dev/null || :
         done
@@ -144,9 +148,8 @@ run_two_tunnels() {
             wait "$tunnel_pid" 2>/dev/null || :
         done
     }
-    # Bash 3.2 has no wait -n: SIGCHLD lets us detect either tunnel ending.
     check_tunnels() {
-        ((ready)) || return 0
+        local tunnel_pid tunnel_status
         for tunnel_pid in "${tunnel_pids[@]:1}"; do
             if ! kill -0 "$tunnel_pid" 2>/dev/null; then
                 if wait "$tunnel_pid"; then tunnel_status=0; else tunnel_status=$?; fi
@@ -158,7 +161,6 @@ run_two_tunnels() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
-    trap check_tunnels CHLD
     for target in "$@"; do
         [[ "$environment" != production ]] || printf '[production] %s\n' "$target" >&2
         printf '[db] %s\n' "$target" >&2
@@ -167,9 +169,13 @@ run_two_tunnels() {
             -o ControlMaster=no -o ControlPath=none "$target" &
         tunnel_pids+=("$!")
     done
-    ready=1
-    check_tunnels
-    wait
+    # Bash 3.2 has no wait -n, and does not run a CHLD trap during wait: look every
+    # second. "wait" on a background sleep lets signals through immediately.
+    while :; do
+        check_tunnels
+        sleep 1 &
+        wait "$!" || :
+    done
 }
 
 main() {

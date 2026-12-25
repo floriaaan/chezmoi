@@ -76,3 +76,8 @@ test_history_sync_not_added_twice() {
 }
 
 fi
+
+test_history_zsh_keeps_git_caret() {
+    command -v zsh >/dev/null 2>&1 || { _test_skip "zsh absent"; return 0; }
+    assert_eq "HEAD^" "$(HOME="$(mktemp -d)" zsh -fc "source '$_test_repo_dir/history.sh'; echo HEAD^" 2>&1)" "zsh: 'git show HEAD^' s'écrit sans guillemets"
+}

@@ -263,6 +263,8 @@ EOF
         COMP_WORDS=(gco "")
         COMP_CWORD=1
         COMPREPLY=()
+        ## zsh n'appelle une fonction de complétion bash qu'à travers bashcompinit, donc en émulation.
+        [ -n "$ZSH_VERSION" ] && emulate -L bash
         _completion_lazy_git_alias
         assert_match "fake-branch" "${COMPREPLY[*]}" "1er <TAB> sur gco: charge git-completion.bash et répond dès le premier appel"
     )
@@ -500,7 +502,6 @@ test_docker_prompt_segment_hides_wsl_stub_message() {
     (
         PATH="$(_test_wsl_docker_stub):$PATH"
         if [ -n "$ZSH_VERSION" ]; then source "$_test_repo_dir/prompt.zsh"; else source "$_test_repo_dir/prompt.sh"; fi
-        _docker_cache_time=0
         _docker_refresh_cache
         assert_eq "" "$_docker_cache_ctx" "stub WSL docker -> pas de contexte affiché dans le segment"
     )

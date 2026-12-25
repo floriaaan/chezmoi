@@ -74,16 +74,16 @@ _prompt_truncate_path() {
     fi
     local stripped="${full#\~}"
     stripped="${stripped#/}"
-    local -a segs
-    IFS='/' read -ra segs <<< "$stripped"
-    local n=${#segs[@]}
+    local -a morceaux
+    IFS='/' read -ra morceaux <<< "$stripped"
+    local n=${#morceaux[@]}
     if [ "$n" -le 2 ]; then
-        printf '…/%s' "$(_prompt_join_last "$n" "${segs[@]}")"
+        printf '…/%s' "$(_prompt_join_last "$n" "${morceaux[@]}")"
         return
     fi
     local i candidate
     for ((i = n; i >= 2; i--)); do
-        candidate="…/$(_prompt_join_last "$i" "${segs[@]}")"
+        candidate="…/$(_prompt_join_last "$i" "${morceaux[@]}")"
         if [ "${#candidate}" -le "$_PROMPT_PATH_MAXLEN" ] || [ "$i" -eq 2 ]; then
             printf '%s' "$candidate"
             return
@@ -91,106 +91,206 @@ _prompt_truncate_path() {
     done
 }
 
-_prompt_path_segment() {
+## --- Valeurs venues de l'extérieur : référencées par le prompt, jamais recopiées dedans ---
+## Un nom de dossier, de branche ou de contexte docker est choisi par quelqu'un d'autre (dépôt
+## cloné, archive...). PS1 étant ré-évalué par bash à chaque affichage (promptvars), un texte recopié
+## dedans serait interprété : "$(...)", `...`, "\044"... On range donc la valeur dans une variable
+## _PV_* et PS1 ne contient que sa référence littérale '${_PV_X}' : bash l'affiche sans la relire.
+## Les caractères de contrôle deviennent "?" (sinon : séquences d'échappement envoyées au terminal).
+## Toute nouvelle donnée externe doit passer par _prompt_clean.
+##
+## Les segments se rendent dans la variable _PROMPT_SEG (vide = rien à afficher), pas sur stdout :
+## une substitution $(...) par segment coûterait un processus chacun à chaque prompt, et perdrait les
+## variables posées par le segment.
+_PROMPT_SEG=""
+
+## Nettoie $1 dans _PROMPT_CLEAN.
+_prompt_clean() {
+    _PROMPT_CLEAN="${1//[[:cntrl:]]/?}"
+}
+
+## Chemin affiché (tronqué) dans _PV_DIR.
+_prompt_read_dir() {
     local full="$PWD"
     case "$full" in
         "$HOME") full="~" ;;
         "$HOME"/*) full="~${full#"$HOME"}" ;;
     esac
-    _prompt_truncate_path "$full"
+    [ "${#full}" -le "$_PROMPT_PATH_MAXLEN" ] || full="$(_prompt_truncate_path "$full")"
+    _prompt_clean "$full"
+    _PV_DIR="$_PROMPT_CLEAN"
 }
 
-_GIT_CACHE_TTL=5
-_git_cache_time=0
-_git_cache_pwd=""
-_git_cache_branch=""
-_git_cache_dirty=""
-_git_cache_ahead=""
-_git_cache_behind=""
+## --- Git : relu à chaque prompt (un cache afficherait l'ancienne branche juste après un checkout) ---
+_git_branch=""
+_git_dirty=""
+_git_ahead=""
+_git_behind=""
+_GIT_STATUS_V2=1
+_PROMPT_GIT_SAFE=()
 
-_git_refresh_cache() {
-    local now
-    now=$(date +%s)
-    if [ "$PWD" = "$_git_cache_pwd" ] && [ $((now - _git_cache_time)) -lt "$_GIT_CACHE_TTL" ]; then
-        return
+## Le prompt lance git tout seul, dès l'entrée dans un dossier : fsmonitor et hooks du dépôt sont
+## neutralisés pour ces appels-là uniquement.
+## GIT_OPTIONAL_LOCKS=0 : "git status" verrouillerait sinon l'index à chaque prompt, et ferait échouer
+## un "git add" lancé au même moment dans un autre terminal ou un éditeur.
+## GIT_ALLOW_PROTOCOL=none : jamais de téléchargement (clone partiel), ni du programme qu'il désigne.
+_prompt_git() {
+    GIT_OPTIONAL_LOCKS=0 GIT_ALLOW_PROTOCOL=none command git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c safe.bareRepository=explicit \
+        ${_PROMPT_GIT_SAFE[@]+"${_PROMPT_GIT_SAFE[@]}"} "$@" 2>/dev/null
+}
+
+## Filtres définis par le dépôt lui-même (.git/config, fichiers inclus) : "git status" lancerait leur
+## programme, or une archive peut livrer un ".git" piégé. Pose _PROMPT_GIT_SAFE, qui les vide pour les
+## appels du prompt ; ceux de l'utilisateur (~/.gitconfig, ex : git-lfs) restent actifs. Faux si on ne
+## sait pas les désigner sûrement : nom contenant "=" (illisible pour "git -c"), ou git < 2.6.
+_prompt_git_filters() {
+    local liste ligne rc=0 motif='^filter\..*\.(clean|process|required)$' portee=1
+    _PROMPT_GIT_SAFE=()
+    liste=$(_prompt_git config --show-scope --name-only --get-regexp "$motif") || rc=$?
+    if [ "$rc" -gt 1 ]; then
+        ## git < 2.26 ne dit pas d'où vient un réglage : tous les filtres sont vidés.
+        portee=0
+        _prompt_git config --get-regexp "$motif" >/dev/null || return 0
+        liste=$(_prompt_git config --name-only --get-regexp "$motif") || return 1
     fi
-    _git_cache_pwd="$PWD"
-    _git_cache_time=$now
-    _git_cache_branch=$(git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null)
-    if [ -z "$_git_cache_branch" ]; then
-        _git_cache_dirty=""; _git_cache_ahead=""; _git_cache_behind=""
-        return
+    [ -n "$liste" ] || return 0
+    while IFS= read -r ligne; do
+        if [ "$portee" = 1 ]; then
+            case "$ligne" in system$'\t'*|global$'\t'*|command$'\t'*) continue ;; esac
+            ligne="${ligne#*$'\t'}"
+        fi
+        case "$ligne" in
+            *=*)        return 1 ;;
+            *.required) _PROMPT_GIT_SAFE+=(-c "$ligne=false") ;;
+            *)          _PROMPT_GIT_SAFE+=(-c "$ligne=") ;;
+        esac
+    done <<< "$liste"
+}
+
+## Vrai si le dossier courant appartient à un dépôt ordinaire (un ".git" dans un parent). Faux hors
+## dépôt (aucun processus lancé) et dans un dépôt nu : git en accepterait un livré comme de simples
+## fichiers au milieu d'un clone, avec sa propre configuration. Chemin physique, comme git.
+_prompt_in_git_repo() {
+    [ -n "$GIT_DIR" ] && return 0
+    local d
+    if [ "$PWD" != "$_PROMPT_PWD_SEEN" ]; then
+        _PROMPT_PWD_SEEN="$PWD"
+        _PROMPT_PWD_REAL="$(pwd -P 2>/dev/null)"
     fi
-    if git diff --quiet --ignore-submodules HEAD 2>/dev/null; then
-        _git_cache_dirty=""
+    d="$_PROMPT_PWD_REAL"
+    while [ -n "$d" ]; do
+        [ -e "$d/.git" ] && return 0
+        if [ "${d##*/}" != ".git" ] && { [ -e "$d/HEAD" ] || [ -L "$d/HEAD" ]; } \
+            && { [ -e "$d/commondir" ] || { [ -e "$d/objects" ] && [ -e "$d/refs" ]; }; }; then
+            return 1
+        fi
+        d="${d%/*}"
+    done
+    [ -e /.git ]
+}
+
+## Pose _git_branch/_git_dirty/_git_ahead/_git_behind, et _PV_GIT (branche affichable).
+_git_refresh() {
+    _git_branch=""; _git_dirty=""; _git_ahead=""; _git_behind=""; _PV_GIT=""
+    _prompt_in_git_repo || return 0
+    local out rest rc=0
+    if ! _prompt_git_filters; then
+        ## Branche seule : chercher les fichiers modifiés pourrait lancer un programme du dépôt.
+        _git_refresh_legacy sans_modifs
+        _prompt_clean "$_git_branch"
+        _PV_GIT="$_PROMPT_CLEAN"
+        return 0
+    fi
+    if [ "$_GIT_STATUS_V2" = 1 ]; then
+        out=$(_prompt_git -c status.aheadBehind=true status --porcelain=v2 --branch -uno --ignore-submodules=all) || rc=$?
+        ## 129 = option inconnue : git < 2.11 (vieux serveurs), inutile de réessayer à chaque prompt.
+        [ "$rc" -eq 129 ] && _GIT_STATUS_V2=0
     else
-        _git_cache_dirty="1"
+        rc=129
     fi
+    if [ "$rc" -eq 0 ]; then
+        case "$out" in
+            *"# branch.head "*) rest="${out#*"# branch.head "}"; _git_branch="${rest%%$'\n'*}" ;;
+        esac
+        [ "$_git_branch" = "(detached)" ] && _git_branch=$(_prompt_git rev-parse --short HEAD)
+        ## Une ligne "1 ", "2 " ou "u " par fichier modifié. Dépôt sans aucun commit : signalé modifié.
+        case "$out" in
+            *$'\n'[12u]" "*|*"# branch.oid (initial)"*) _git_dirty="1" ;;
+        esac
+        case "$out" in
+            *"# branch.ab +"*)
+                rest="${out#*"# branch.ab +"}"
+                rest="${rest%%$'\n'*}"
+                _git_ahead="${rest%% *}"
+                _git_behind="${rest##*-}"
+                ;;
+        esac
+    else
+        _git_refresh_legacy
+    fi
+    _prompt_clean "$_git_branch"
+    _PV_GIT="$_PROMPT_CLEAN"
+}
+
+## Repli : git trop ancien pour "status --porcelain=v2" (< 2.11, vieux serveurs).
+_git_refresh_legacy() {
     local counts
-    counts=$(git rev-list --left-right --count '@{upstream}...HEAD' 2>/dev/null)
+    _git_branch=$(_prompt_git symbolic-ref --short HEAD || _prompt_git rev-parse --short HEAD)
+    [ -n "$_git_branch" ] || return 0
+    [ "$1" = sans_modifs ] || _prompt_git diff --quiet --no-ext-diff --no-textconv --ignore-submodules HEAD || _git_dirty="1"
+    counts=$(_prompt_git rev-list --left-right --count '@{upstream}...HEAD')
     if [ -n "$counts" ]; then
-        _git_cache_behind=$(echo "$counts" | awk '{print $1}')
-        _git_cache_ahead=$(echo "$counts" | awk '{print $2}')
-    else
-        _git_cache_ahead=""; _git_cache_behind=""
+        _git_behind="${counts%%[!0-9]*}"
+        _git_ahead="${counts##*[!0-9]}"
     fi
+    return 0
 }
 
-_pkg_version_segment() {
-    local file version
+## Version de package.json/composer.json dans _pkg_version (vide si absente).
+_prompt_read_pkg() {
+    local file line
+    _pkg_version=""
     if [ -f "package.json" ]; then
         file="package.json"
     elif [ -f "composer.json" ]; then
         file="composer.json"
     else
-        return
+        return 0
     fi
-    version=$(grep -m1 '"version"' "$file" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9._-]*')
-    [ -z "$version" ] && return
-    echo " \[\033[38;5;108m\]v$version\[\033[0m\]"
+    line=$(grep -m1 '"version"' "$file" 2>/dev/null)
+    ## Seuls des caractères inoffensifs passent ce filtre : la version peut aller telle quelle dans
+    ## le prompt.
+    [[ "$line" =~ [0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9._-]* ]] || return 0
+    _pkg_version="${BASH_REMATCH[0]}"
 }
 
-## Version node active, seulement si node est dispo et le répertoire courant ressemble à un
-## projet node (package.json ou .nvmrc) -- évite le bruit d'un "node -v" hors contexte projet.
-_node_segment() {
-    command -v node >/dev/null 2>&1 || return
-    { [ -f package.json ] || [ -f .nvmrc ]; } || return
+## Version node active dans _PV_NODE, seulement si node est dispo et le répertoire courant ressemble
+## à un projet node (package.json ou .nvmrc) -- évite le bruit d'un "node -v" hors contexte projet.
+_prompt_read_node() {
+    _PV_NODE=""
+    { [ -f package.json ] || [ -f .nvmrc ]; } || return 0
+    command -v node >/dev/null 2>&1 || return 0
     local v
-    v=$(node -v 2>/dev/null) || return
-    [ -z "$v" ] && return
-    echo " \[\033[38;5;70m\]⬡ ${v}\[\033[0m\]"
+    v=$(node -v 2>/dev/null) || return 0
+    _prompt_clean "$v"
+    _PV_NODE="$_PROMPT_CLEAN"
 }
 
-_DOCKER_CACHE_TTL=5
-_docker_cache_time=0
 _docker_cache_ctx=""
 
-## "docker context show" fait un aller-retour disque/socket -- mis en cache comme le segment git
-## (_GIT_CACHE_TTL) pour ne pas payer son coût à chaque rendu de prompt.
+## Contexte docker actif dans _docker_cache_ctx (brut) et _PV_DOCKER (affichable, vide si "default" :
+## bruit, la plupart des sessions locales n'ont jamais changé de contexte).
 _docker_refresh_cache() {
-    local now
-    now=$(date +%s)
-    [ $((now - _docker_cache_time)) -lt "$_DOCKER_CACHE_TTL" ] && return
-    _docker_cache_time=$now
-    if command -v docker >/dev/null 2>&1; then
-        _docker_cache_ctx=$(docker context show 2>/dev/null) || _docker_cache_ctx=""
-        ## WSL sans intégration Docker Desktop : /usr/bin/docker est un stub qui affiche "The command
-        ## 'docker' could not be found in this WSL distro..." (sur stdout) -- `command -v` le trouve,
-        ## et sa sortie finissait dans le segment. Un vrai nom de contexte n'a jamais d'espace.
-        case "$_docker_cache_ctx" in *[[:space:]]*) _docker_cache_ctx="" ;; esac
-    else
-        _docker_cache_ctx=""
-    fi
-}
-
-## Contexte docker actif, masqué si docker absent ou si le contexte est "default" (bruit -- la
-## plupart des sessions locales n'ont jamais changé de contexte).
-_docker_segment() {
-    _docker_refresh_cache
-    if [ -z "$_docker_cache_ctx" ] || [ "$_docker_cache_ctx" = "default" ]; then
-        return
-    fi
-    echo " \[\033[38;5;110m\]🐳 ${_docker_cache_ctx}\[\033[0m\]"
+    _docker_cache_ctx=""; _PV_DOCKER=""
+    command -v docker >/dev/null 2>&1 || return 0
+    _docker_cache_ctx=$(docker context show 2>/dev/null) || _docker_cache_ctx=""
+    ## WSL sans intégration Docker Desktop : /usr/bin/docker est un stub qui affiche "The command
+    ## 'docker' could not be found in this WSL distro..." (sur stdout) -- `command -v` le trouve,
+    ## et sa sortie finissait dans le segment. Un vrai nom de contexte n'a jamais d'espace.
+    case "$_docker_cache_ctx" in *[[:space:]]*) _docker_cache_ctx="" ;; esac
+    [ "$_docker_cache_ctx" = "default" ] && return 0
+    _prompt_clean "$_docker_cache_ctx"
+    _PV_DOCKER="$_PROMPT_CLEAN"
 }
 
 ## Batterie : Linux (/sys/class/power_supply/BAT*), macOS (pmset -g batt). Rien si pas de
@@ -216,114 +316,117 @@ _battery_read_macos() {
     pct=$(printf '%s' "$line" | grep -oE '[0-9]+%' | head -n1 | tr -d '%')
     [ -z "$pct" ] && return 1
     bstatus="Discharging"
-    printf '%s' "$line" | grep -qi 'charging' && bstatus="Charging"
+    printf '%s' "$line" | grep -qiE '; *charging' && bstatus="Charging"
     printf '%s\t%s' "$pct" "$bstatus"
 }
 
-_battery_segment() {
-    local raw pct bstatus color icon
-    raw="$(_battery_read_linux)" || raw="$(_battery_read_macos)" || return
-    [ -z "$raw" ] && return
+## Pose _battery_text ("🔋80%", vide si pas de batterie) et _battery_color.
+_prompt_read_battery() {
+    local raw pct bstatus icon="🔋"
+    _battery_text=""
+    raw="$(_battery_read_linux)" || raw="$(_battery_read_macos)" || return 0
     pct="${raw%%$'\t'*}"
     bstatus="${raw#*$'\t'}"
-    [[ "$pct" =~ ^[0-9]+$ ]] || return
+    [[ "$pct" =~ ^[0-9]+$ ]] || return 0
     if [ "$pct" -le 20 ]; then
-        color=196
+        _battery_color=196
     elif [ "$pct" -le 50 ]; then
-        color=179
+        _battery_color=179
     else
-        color=108
+        _battery_color=108
     fi
-    icon="🔋"
     [ "$bstatus" = "Charging" ] && icon="⚡"
-    echo " \[\033[38;5;${color}m\]${icon}${pct}%\[\033[0m\]"
-}
-
-## Code de sortie de la commande précédente, affiché seulement en cas d'échec. $? doit être
-## capturé par l'appelant en tout premier (avant toute substitution de commande) et passé en argument.
-_exitcode_segment() {
-    local ec="$1"
-    [ -z "$ec" ] && return
-    [ "$ec" -eq 0 ] 2>/dev/null && return
-    echo " \[\033[38;5;196m\]✘ ${ec}\[\033[0m\]"
-}
-
-_time_segment() {
-    echo " \[\033[38;5;244m\][\D{%Y-%m-%dT%H:%M:%S}]\[\033[0m\]"
-}
-
-## user@host, préfixé "[ssh]" en session distante (orange), couleur du host_seg elle-même bleue en
-## local / orange en ssh.
-_user_segment() {
-    local host_color=110 ssh_seg=""
-    if [ "$_CHEZMOI_IS_SSH" = "1" ]; then
-        host_color=208
-        ssh_seg="\[\033[38;5;208m\][ssh]\[\033[0m\] "
-    fi
-    echo " ${ssh_seg}\[\033[38;5;${host_color}m\][\u@\h]\[\033[0m\]"
-}
-
-_dir_segment() {
-    echo " \[\033[38;5;73m\]$(_prompt_path_segment)\[\033[0m\]"
+    _battery_text="${icon}${pct}%"
 }
 
 ## --- Timer de durée de commande ---
+## Le départ est noté au moment où une commande tapée est lancée, jamais pendant l'attente au clavier :
+## - bash >= 4.4 : PS0, évalué juste avant chaque commande ; l'expression n'affiche rien ;
+## - avant (bash 3.2 de macOS...) : trap DEBUG à usage unique, posé en toute fin de PROMPT_COMMAND
+##   par _prompt_ready et retiré dès la première commande.
 _cmd_timer_start=""
-_cmd_timer_trap() {
-    [ -z "$_cmd_timer_start" ] && _cmd_timer_start=$SECONDS
-}
-trap '_cmd_timer_trap' DEBUG
-
-_duration_segment() {
-    local dur=""
-    if [ -n "$_cmd_timer_start" ]; then
-        dur=$((SECONDS - _cmd_timer_start))
-    fi
-    _cmd_timer_start=""
-    [ -z "$dur" ] && return
-    [ "$dur" -lt 3 ] && return
-    local h=$((dur/3600)) m=$(((dur%3600)/60)) s=$((dur%60)) out=""
-    [ "$h" -gt 0 ] && out="${out}${h}h"
-    [ "$m" -gt 0 ] && out="${out}${m}m"
-    out="${out}${s}s"
-    echo " \[\033[38;5;244m\]took ${out}\[\033[0m\]"
-}
-
-## Dispatcheur des segments "plats" (thèmes default/minimal) : $2 = style git ("full" ou "compact").
-## Nom de segment inconnu -> silence (même fallback que le thème inconnu).
-_plain_segment_render() {
-    local name="$1" style="$2" ec="$3"
-    case "$name" in
-        time)     _time_segment ;;
-        user)     _user_segment ;;
-        dir)      _dir_segment ;;
-        git)      if [ "$style" = "compact" ]; then _git_segment_minimal; else _git_segment; fi ;;
-        pkg)      _pkg_version_segment ;;
-        node)     _node_segment ;;
-        duration) _duration_segment ;;
-        exitcode) _exitcode_segment "$ec" ;;
-        docker)   _docker_segment ;;
-        battery)  _battery_segment ;;
+if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then
+    _CMD_TIMER_PS0=1
+    case "$PS0" in
+        *_cmd_timer_start*) ;;
+        *) PS0="${PS0}"'${SECONDS:$((_cmd_timer_start = SECONDS, 0)):0}' ;;
     esac
+else
+    _CMD_TIMER_PS0=0
+fi
+
+## Durée de la commande précédente dans _duration_text ("1m5s", vide sous 3 s) ; remet le timer à zéro.
+_prompt_read_duration() {
+    local dur=""
+    _duration_text=""
+    [ -n "$_cmd_timer_start" ] && dur=$((SECONDS - _cmd_timer_start))
+    _cmd_timer_start=""
+    [ -n "$dur" ] && [ "$dur" -ge 3 ] || return 0
+    local h=$((dur/3600)) m=$(((dur%3600)/60)) s=$((dur%60))
+    [ "$h" -gt 0 ] && _duration_text="${h}h"
+    [ "$m" -gt 0 ] && _duration_text="${_duration_text}${m}m"
+    _duration_text="${_duration_text}${s}s"
+}
+
+## Code de sortie de la commande précédente, affiché seulement en cas d'échec. $? doit être
+## capturé en tout premier (avant toute autre commande, cf. fin de fichier) et passé en argument.
+_exitcode_segment() {
+    _PROMPT_SEG=""
+    [ -n "$1" ] && [ "$1" != 0 ] && _PROMPT_SEG=" \[\033[38;5;196m\]✘ ${1}\[\033[0m\]"
+    return 0
+}
+
+## Dispatcheur des segments "plats" (thèmes floriaaan/minimal) : $1 = nom, $2 = style git ("full"
+## ou "compact"), $3 = code de sortie. Nom de segment inconnu -> silence.
+_plain_segment_render() {
+    _PROMPT_SEG=""
+    case "$1" in
+        time)     _PROMPT_SEG=" \[\033[38;5;244m\][\D{%Y-%m-%dT%H:%M:%S}]\[\033[0m\]" ;;
+        ## user@host, préfixé "[ssh]" et en orange en session distante, bleu en local.
+        user)
+            if [ "$_CHEZMOI_IS_SSH" = "1" ]; then
+                _PROMPT_SEG=" \[\033[38;5;208m\][ssh]\[\033[0m\] \[\033[38;5;208m\][\u@\h]\[\033[0m\]"
+            else
+                _PROMPT_SEG=" \[\033[38;5;110m\][\u@\h]\[\033[0m\]"
+            fi
+            ;;
+        dir)      _prompt_read_dir; _PROMPT_SEG=" \[\033[38;5;73m\]"'${_PV_DIR}'"\[\033[0m\]" ;;
+        git)      if [ "$2" = "compact" ]; then _git_segment_minimal; else _git_segment; fi ;;
+        pkg)      _prompt_read_pkg; [ -n "$_pkg_version" ] && _PROMPT_SEG=" \[\033[38;5;108m\]v${_pkg_version}\[\033[0m\]" ;;
+        node)     _node_segment ;;
+        duration) [ -n "$_duration_text" ] && _PROMPT_SEG=" \[\033[38;5;244m\]took ${_duration_text}\[\033[0m\]" ;;
+        exitcode) _exitcode_segment "$3" ;;
+        docker)   _docker_refresh_cache; [ -n "$_PV_DOCKER" ] && _PROMPT_SEG=" \[\033[38;5;110m\]🐳 "'${_PV_DOCKER}'"\[\033[0m\]" ;;
+        battery)  _prompt_read_battery; [ -n "$_battery_text" ] && _PROMPT_SEG=" \[\033[38;5;${_battery_color}m\]${_battery_text}\[\033[0m\]" ;;
+    esac
+    return 0
+}
+
+_node_segment() {
+    _PROMPT_SEG=""
+    _prompt_read_node
+    [ -n "$_PV_NODE" ] && _PROMPT_SEG=" \[\033[38;5;70m\]⬡ "'${_PV_NODE}'"\[\033[0m\]"
+    return 0
 }
 
 ## chezmoi:theme-begin floriaaan
 _git_segment() {
-    _git_refresh_cache
-    [ -z "$_git_cache_branch" ] && return
-    local dirty="" ab=""
-    [ -n "$_git_cache_dirty" ] && dirty=" \[\033[38;5;167m\]●\[\033[0m\]"
-    [ -n "$_git_cache_ahead" ] && [ "$_git_cache_ahead" -gt 0 ] 2>/dev/null && ab="${ab} \[\033[38;5;108m\]↑${_git_cache_ahead}\[\033[0m\]"
-    [ -n "$_git_cache_behind" ] && [ "$_git_cache_behind" -gt 0 ] 2>/dev/null && ab="${ab} \[\033[38;5;167m\]↓${_git_cache_behind}\[\033[0m\]"
-    echo " on \[\033[38;5;179m\]⎇ $_git_cache_branch\[\033[0m\]$dirty$ab"
+    _PROMPT_SEG=""
+    _git_refresh
+    [ -n "$_git_branch" ] || return 0
+    _PROMPT_SEG=" on \[\033[38;5;179m\]⎇ "'${_PV_GIT}'"\[\033[0m\]"
+    [ -n "$_git_dirty" ] && _PROMPT_SEG="${_PROMPT_SEG} \[\033[38;5;167m\]●\[\033[0m\]"
+    [ "${_git_ahead:-0}" -gt 0 ] 2>/dev/null && _PROMPT_SEG="${_PROMPT_SEG} \[\033[38;5;108m\]↑${_git_ahead}\[\033[0m\]"
+    [ "${_git_behind:-0}" -gt 0 ] 2>/dev/null && _PROMPT_SEG="${_PROMPT_SEG} \[\033[38;5;167m\]↓${_git_behind}\[\033[0m\]"
+    return 0
 }
 
 _build_ps1_floriaaan() {
-    local ec=$?
     local segs="${CHEZMOI_PROMPT_SEGMENTS:-time user dir git pkg duration}"
     local body="" seg
     for seg in $segs; do
-        body="${body}$(_plain_segment_render "$seg" full "$ec")"
+        _plain_segment_render "$seg" full "$1"
+        body="${body}${_PROMPT_SEG}"
     done
     body="${body# }"
     PS1="\n${body}\n\[\033[38;5;108m\]❯\[\033[0m\] "
@@ -333,23 +436,22 @@ _build_ps1_floriaaan() {
 ## chezmoi:theme-begin minimal
 ## Version compacte du segment git : juste "(branche●)", pas d'ahead/behind.
 _git_segment_minimal() {
-    _git_refresh_cache
-    [ -z "$_git_cache_branch" ] && return
-    local dirty=""
-    [ -n "$_git_cache_dirty" ] && dirty="●"
-    echo " \[\033[38;5;244m\](${_git_cache_branch}${dirty})\[\033[0m\]"
+    _PROMPT_SEG=""
+    _git_refresh
+    [ -n "$_git_branch" ] && _PROMPT_SEG=" \[\033[38;5;244m\]("'${_PV_GIT}'"${_git_dirty:+●})\[\033[0m\]"
+    return 0
 }
 
 ## Une ligne : segments par défaut "dir git" (compact), rien d'autre. "[ssh]" reste géré à part
 ## (pas un segment) : c'est le seul indice ssh du thème minimal.
 _build_ps1_minimal() {
-    local ec=$?
     local ssh_seg=""
     [ "$_CHEZMOI_IS_SSH" = "1" ] && ssh_seg="\[\033[38;5;208m\][ssh]\[\033[0m\] "
     local segs="${CHEZMOI_PROMPT_SEGMENTS:-dir git}"
     local body="" seg
     for seg in $segs; do
-        body="${body}$(_plain_segment_render "$seg" compact "$ec")"
+        _plain_segment_render "$seg" compact "$1"
+        body="${body}${_PROMPT_SEG}"
     done
     body="${body# }"
     PS1="${ssh_seg}${body} \[\033[38;5;108m\]❯\[\033[0m\] "
@@ -361,137 +463,67 @@ _build_ps1_minimal() {
 ## pleine (contexte/chemin/git/statut), chacun terminé par un ▶ dans sa propre couleur plutôt que
 ## par la flèche  qui nécessite une police patchée ("effet drapeau" au lieu d'un fondu continu).
 _agnoster_segment() {
-    local bg="$1" fg="$2" text="$3"
-    echo "\[\033[48;5;${bg}m\]\[\033[38;5;${fg}m\] ${text} \[\033[0m\]\[\033[38;5;${bg}m\]▶\[\033[0m\]"
+    _PROMPT_SEG="\[\033[48;5;${1}m\]\[\033[38;5;${2}m\] ${3} \[\033[0m\]\[\033[38;5;${1}m\]▶\[\033[0m\]"
 }
 
 ## Contexte user@host : masqué en local (bruit inutile, comme le vrai agnoster), affiché en
 ## orange en session ssh, en rouge si root (prioritaire sur ssh).
 _agnoster_context_segment() {
-    local is_root=0
-    [ "${EUID:-1000}" -eq 0 ] 2>/dev/null && is_root=1
-    if [ "$is_root" -eq 1 ]; then
+    _PROMPT_SEG=""
+    if [ "${EUID:-1000}" -eq 0 ] 2>/dev/null; then
         _agnoster_segment 196 255 "\u@\h"
-        return
+    elif [ "$_CHEZMOI_IS_SSH" = "1" ]; then
+        _agnoster_segment 208 0 "\u@\h"
     fi
-    [ "$_CHEZMOI_IS_SSH" = "1" ] || return
-    _agnoster_segment 208 0 "\u@\h"
 }
 
 _agnoster_dir_segment() {
-    local path_txt
-    path_txt="$(_prompt_path_segment)"
-    _agnoster_segment 73 0 "$path_txt"
+    _prompt_read_dir
+    _agnoster_segment 73 0 '${_PV_DIR}'
 }
 
 _agnoster_git_segment() {
-    _git_refresh_cache
-    [ -z "$_git_cache_branch" ] && return
-    local bg=108 mark="⎇ ${_git_cache_branch}"
-    [ -n "$_git_cache_dirty" ] && bg=179 && mark="${mark} ±"
-    _agnoster_segment "$bg" 0 "$mark"
+    _PROMPT_SEG=""
+    _git_refresh
+    [ -n "$_git_branch" ] || return 0
+    if [ -n "$_git_dirty" ]; then
+        _agnoster_segment 179 0 '⎇ ${_PV_GIT} ±'
+    else
+        _agnoster_segment 108 0 '⎇ ${_PV_GIT}'
+    fi
 }
 
 ## Segment de statut : uniquement affiché si la commande précédente a échoué (comme le vrai agnoster).
 _agnoster_status_segment() {
-    local ec="$1"
-    [ -z "$ec" ] && return
-    [ "$ec" -eq 0 ] 2>/dev/null && return
-    _agnoster_segment 196 255 "✘ ${ec}"
-}
-
-_agnoster_time_segment() {
-    _agnoster_segment 244 255 "\D{%H:%M:%S}"
-}
-
-_agnoster_pkg_segment() {
-    local file version
-    if [ -f "package.json" ]; then
-        file="package.json"
-    elif [ -f "composer.json" ]; then
-        file="composer.json"
-    else
-        return
-    fi
-    version=$(grep -m1 '"version"' "$file" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9._-]*')
-    [ -z "$version" ] && return
-    _agnoster_segment 108 0 "v$version"
-}
-
-_agnoster_node_segment() {
-    command -v node >/dev/null 2>&1 || return
-    { [ -f package.json ] || [ -f .nvmrc ]; } || return
-    local v
-    v=$(node -v 2>/dev/null) || return
-    [ -z "$v" ] && return
-    _agnoster_segment 70 255 "⬡ ${v}"
-}
-
-_agnoster_duration_segment() {
-    local dur=""
-    if [ -n "$_cmd_timer_start" ]; then
-        dur=$((SECONDS - _cmd_timer_start))
-    fi
-    _cmd_timer_start=""
-    [ -z "$dur" ] && return
-    [ "$dur" -lt 3 ] && return
-    local h=$((dur/3600)) m=$(((dur%3600)/60)) s=$((dur%60)) out=""
-    [ "$h" -gt 0 ] && out="${out}${h}h"
-    [ "$m" -gt 0 ] && out="${out}${m}m"
-    out="${out}${s}s"
-    _agnoster_segment 244 255 "took ${out}"
-}
-
-_agnoster_docker_segment() {
-    _docker_refresh_cache
-    if [ -z "$_docker_cache_ctx" ] || [ "$_docker_cache_ctx" = "default" ]; then
-        return
-    fi
-    _agnoster_segment 110 0 "🐳 ${_docker_cache_ctx}"
-}
-
-_agnoster_battery_segment() {
-    local raw pct bstatus bg icon
-    raw="$(_battery_read_linux)" || raw="$(_battery_read_macos)" || return
-    [ -z "$raw" ] && return
-    pct="${raw%%$'\t'*}"
-    bstatus="${raw#*$'\t'}"
-    [[ "$pct" =~ ^[0-9]+$ ]] || return
-    if [ "$pct" -le 20 ]; then
-        bg=196
-    elif [ "$pct" -le 50 ]; then
-        bg=179
-    else
-        bg=108
-    fi
-    icon="🔋"
-    [ "$bstatus" = "Charging" ] && icon="⚡"
-    _agnoster_segment "$bg" 255 "${icon}${pct}%"
+    _PROMPT_SEG=""
+    [ -n "$1" ] && [ "$1" != 0 ] && _agnoster_segment 196 255 "✘ ${1}"
+    return 0
 }
 
 ## Dispatcheur des segments "blocs" (thème agnoster). Nom de segment inconnu -> silence.
 _agnoster_segment_render() {
-    local name="$1" ec="$2"
-    case "$name" in
-        time)     _agnoster_time_segment ;;
+    _PROMPT_SEG=""
+    case "$1" in
+        time)     _agnoster_segment 244 255 "\D{%H:%M:%S}" ;;
         user)     _agnoster_context_segment ;;
         dir)      _agnoster_dir_segment ;;
         git)      _agnoster_git_segment ;;
-        pkg)      _agnoster_pkg_segment ;;
-        node)     _agnoster_node_segment ;;
-        duration) _agnoster_duration_segment ;;
-        exitcode) _agnoster_status_segment "$ec" ;;
-        docker)   _agnoster_docker_segment ;;
-        battery)  _agnoster_battery_segment ;;
+        pkg)      _prompt_read_pkg; [ -n "$_pkg_version" ] && _agnoster_segment 108 0 "v${_pkg_version}" ;;
+        node)     _prompt_read_node; [ -n "$_PV_NODE" ] && _agnoster_segment 70 255 '⬡ ${_PV_NODE}' ;;
+        duration) [ -n "$_duration_text" ] && _agnoster_segment 244 255 "took ${_duration_text}" ;;
+        exitcode) _agnoster_status_segment "$2" ;;
+        docker)   _docker_refresh_cache; [ -n "$_PV_DOCKER" ] && _agnoster_segment 110 0 '🐳 ${_PV_DOCKER}' ;;
+        battery)  _prompt_read_battery; [ -n "$_battery_text" ] && _agnoster_segment "$_battery_color" 255 "$_battery_text" ;;
     esac
+    return 0
 }
 
 _build_ps1_agnoster() {
-    local ec=$?
     local segs="${CHEZMOI_PROMPT_SEGMENTS:-user dir git exitcode}"
     local body="" seg
     for seg in $segs; do
-        body="${body}$(_agnoster_segment_render "$seg" "$ec")"
+        _agnoster_segment_render "$seg" "$1"
+        body="${body}${_PROMPT_SEG}"
     done
     PS1="${body} "
 }
@@ -504,6 +536,7 @@ _build_ps1_agnoster() {
 ## $debian_chroot. Pas de dispatch par segment ici : le vrai bash n'en a pas, donc prompt.segments
 ## ne s'applique pas à ce thème (contrairement aux trois autres).
 _build_ps1_default() {
+    # shellcheck disable=SC2154  # posée par /etc/bash.bashrc sur Debian/Ubuntu
     PS1='${debian_chroot:+($debian_chroot)}\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 }
 ## chezmoi:theme-end default
@@ -526,17 +559,50 @@ _chezmoi_prompt_inject_notice() {
 }
 
 _build_ps1() {
+    local ec=$?
+    _prompt_read_duration
     case "$CHEZMOI_PROMPT_THEME" in
-        minimal)   _build_ps1_minimal ;;
-        agnoster)  _build_ps1_agnoster ;;
-        floriaaan) _build_ps1_floriaaan ;;
+        minimal)   _build_ps1_minimal "$ec" ;;
+        agnoster)  _build_ps1_agnoster "$ec" ;;
+        floriaaan) _build_ps1_floriaaan "$ec" ;;
         *)         _build_ps1_default ;;
     esac
     _chezmoi_prompt_inject_notice
+    _PROMPT_PS1="$PS1"
 }
 
-## Idempotent : évite doublons/`;;` si chezmoi.sh est re-sourcé (ex: `chezmoi update`).
+## Dernière accroche avant la main à l'utilisateur. Sur un serveur, le ~/.bashrc du compte peut
+## recomposer PS1 dans PROMPT_COMMAND, après nous : on remet le nôtre.
+_prompt_ready() {
+    [ -n "$CHEZMOI_REMOTE" ] && PS1="$_PROMPT_PS1"
+    [ "$_CMD_TIMER_PS0" = 1 ] && return 0
+    ## Doit rester la dernière instruction : la suivante, même "return", déclencherait le trap.
+    trap '_cmd_timer_start=$SECONDS; trap - DEBUG' DEBUG
+}
+
+## Idempotent : pas de doublon si chezmoi.sh est re-sourcé (ex: `chezmoi update`). Un ";" ou des
+## espaces laissés en fin de PROMPT_COMMAND donneraient ";;", une erreur de syntaxe à chaque prompt.
+{ PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"; } 2>/dev/null
 case ";${PROMPT_COMMAND};" in
     *";_build_ps1;"*) ;;
-    *) PROMPT_COMMAND="_build_ps1${PROMPT_COMMAND:+;}${PROMPT_COMMAND}" ;;
+    *) { PROMPT_COMMAND="_build_ps1${PROMPT_COMMAND:+;}${PROMPT_COMMAND}"; } 2>/dev/null ;;
 esac
+## _prompt_ready en toute fin ; bash >= 5.1 accepte un tableau, dont il doit alors être le dernier.
+case ";${PROMPT_COMMAND[*]};" in
+    *_prompt_ready*) ;;
+    *_build_ps1*)
+        if [ "${#PROMPT_COMMAND[@]}" -gt 1 ]; then
+            PROMPT_COMMAND+=(_prompt_ready)
+        else
+            # shellcheck disable=SC2178,SC2128  # ici une simple chaîne
+            PROMPT_COMMAND="${PROMPT_COMMAND};_prompt_ready"
+        fi
+        ;;
+    *)  ## PROMPT_COMMAND en lecture seule (serveur audité) : rien ne pourra être recalculé à chaque
+        ## prompt, donc un prompt fixe, dont bash remplit lui-même le contenu.
+        PS1='\[\033[38;5;110m\][\u@\h]\[\033[0m\] \[\033[38;5;73m\]\w\[\033[0m\]\n\[\033[38;5;108m\]❯\[\033[0m\] '
+        ;;
+esac
+## "chezmoi update" depuis une version <= 1.11.0 : l'ancien chronomètre reste accroché à la session
+## (bash restaure le trap DEBUG à la fin d'un "source" ou d'une fonction) ; on le rend inerte.
+declare -F _cmd_timer_trap >/dev/null && _cmd_timer_trap() { :; }

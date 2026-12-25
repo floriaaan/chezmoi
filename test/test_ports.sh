@@ -136,3 +136,34 @@ test_kport_force_sends_sigkill() {
         assert_eq "-9 555" "$sig" "kport --force: kill -9"
     )
 }
+
+test_ports_parse_lsof() {
+    local out
+    out=$(printf '%s\n' p812 cnode f23 PTCP 'n*:3000' f24 PTCP 'n[::1]:3001' p90 'cMon App' f5 PUDP 'n*:5353' f6 PUDP 'n10.0.0.1:5000->1.1.1.1:53' f7 PUDP 'n*:*' | _ports_parse_lsof)
+    assert_eq "$(printf 'tcp\t3000\tnode\t812\ntcp\t3001\tnode\t812\nudp\t5353\tMon App\t90')" "$out" "parse lsof: écoutes seulement, IPv6 et nom avec espace"
+}
+
+## Dossier d'outils factices, seul dans le PATH avec les outils de base.
+test_ports_falls_back_to_lsof_like_macos() {
+    (
+        local d
+        d=$(mktemp -d)
+        printf '#!/bin/sh\nexit 127\n' > "$d/ss"
+        printf '#!/bin/sh\necho "netstat: n: unknown or uninstrumented protocol" >&2\nexit 1\n' > "$d/netstat"
+        printf '#!/bin/sh\nprintf "p812\\ncnode\\nPTCP\\nn*:3000\\n"\n' > "$d/lsof"
+        chmod +x "$d"/*
+        PATH="$d:$PATH"
+        assert_match "tcp +3000 +node +812" "$(ports 2>&1)" "netstat de macOS en échec: repli sur lsof"
+    )
+}
+
+test_ports_reports_failure_when_no_tool_works() {
+    (
+        ss() { return 127; }
+        netstat() { return 1; }
+        command() { [ "$2" = lsof ] && return 1; builtin command "$@"; }
+        local out
+        out=$(ports 2>&1)
+        assert_match "ni 'ss', ni 'netstat', ni 'lsof'" "$out" "aucun outil utilisable: erreur explicite, pas 'aucun port'"
+    )
+}

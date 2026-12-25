@@ -11,7 +11,7 @@ _PORTS_RESET='\033[0m'
 ## Séparés du "collecteur" pour rester testables sans ss/netstat installés (cf. test/test_ports.sh).
 
 _ports_parse_ss() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     awk '
     {
         proto = $1
@@ -31,7 +31,7 @@ _ports_parse_ss() {
 }
 
 _ports_parse_netstat() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     awk '
     {
         proto = $1
@@ -49,23 +49,45 @@ _ports_parse_netstat() {
     }'
 }
 
+## Sortie "lsof -F pcPn" : une information par ligne (p=pid, c=commande, P=protocole, n=adresse).
+## Un nom contenant "->" est une connexion établie, pas une écoute.
+_ports_parse_lsof() {
+    awk '
+    {
+        cle = substr($0, 1, 1); val = substr($0, 2)
+        if (cle == "p") pid = val
+        else if (cle == "c") name = val
+        else if (cle == "P") proto = tolower(val)
+        else if (cle == "n" && val !~ /->/) {
+            n = split(val, a, ":")
+            if (n > 1 && a[n] != "*") print proto "\t" a[n] "\t" name "\t" pid
+        }
+    }'
+}
+
 ## --- Récupération brute (proto\tport\tprocess\tpid), non triée, non dédupliquée ---
 ## Séparée de _ports_collect pour rester testable (mockable) sans ss/netstat réels.
+## Essaie ss, puis netstat, puis lsof (macOS : son netstat existe mais refuse ces options). Un outil
+## qui échoue laisse la place au suivant ; si tous échouent c'est une erreur, pas "aucun port".
 _ports_fetch_raw() {
-    emulate -L bash 2>/dev/null
-    if command -v ss >/dev/null 2>&1; then
-        ss -tulpnH 2>/dev/null | _ports_parse_ss
-    elif command -v netstat >/dev/null 2>&1; then
-        netstat -tulpn 2>/dev/null | tail -n +3 | _ports_parse_netstat
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
+    local brut
+    if command -v ss >/dev/null 2>&1 && brut=$(ss -tulpnH 2>/dev/null); then
+        printf '%s\n' "$brut" | _ports_parse_ss
+    elif command -v netstat >/dev/null 2>&1 && brut=$(netstat -tulpn 2>/dev/null); then
+        printf '%s\n' "$brut" | tail -n +3 | _ports_parse_netstat
+    elif command -v lsof >/dev/null 2>&1; then
+        ## Code de sortie ignoré : lsof renvoie 1 quand rien n'écoute.
+        lsof -nP -iTCP -sTCP:LISTEN -iUDP -F pcPn 2>/dev/null | _ports_parse_lsof
     else
-        printf "%b\n" "${_PORTS_ERR}ports: ni 'ss' ni 'netstat' disponible sur ce système${_PORTS_RESET}" >&2
+        printf "%b\n" "${_PORTS_ERR}ports: ni 'ss', ni 'netstat', ni 'lsof' utilisable sur ce système${_PORTS_RESET}" >&2
         return 2
     fi
 }
 
 ## --- Collecte : brute + dédupliquée (proto/port/pid identiques) + triée par port croissant ---
 _ports_collect() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local raw
     raw=$(_ports_fetch_raw)
     local rc=$?
@@ -75,7 +97,7 @@ _ports_collect() {
 }
 
 ports() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local filter="$1" rows rc
     rows=$(_ports_collect)
     rc=$?
@@ -112,7 +134,7 @@ ports() {
 }
 
 _ports_confirm() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local msg="$1" answer
     printf "%b" "${_PORTS_INFO}${msg}${_PORTS_RESET} [y/N] "
     read -r answer
@@ -120,7 +142,7 @@ _ports_confirm() {
 }
 
 kport() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local port="$1" force=0
     [ "$2" = "--force" ] && force=1
 

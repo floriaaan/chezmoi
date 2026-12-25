@@ -2,7 +2,7 @@
 ## Suppose "complete" dispo (bashcompinit déjà chargé sous zsh par le barrel, cf. chezmoi.sh)
 
 _gtag_complete() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local cur prev
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
@@ -22,7 +22,7 @@ _gtag_complete() {
 complete -F _gtag_complete gtag
 
 _chezmoi_complete() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local cur prev
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
@@ -123,7 +123,7 @@ _COMPLETION_BASH_COMPLETION_PATHS=(
     "$HOME/.bash_completion"
 )
 _completion_bash_completion_satisfied() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     case "$1" in
         *_init_completion*) ;;
         *) return 0 ;;
@@ -143,7 +143,7 @@ _completion_bash_completion_satisfied() {
 ## rien n'est écrit sur disque. Silencieux si absent ou si la sous-commande n'existe pas
 ## (anciennes versions de go-task).
 _completion_hookup_task() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     command -v task >/dev/null 2>&1 || return 0
     local script
     if [ -n "$ZSH_VERSION" ]; then
@@ -161,7 +161,7 @@ _completion_hookup_task() {
 ## `docker completion <shell>` (Docker CLI >= 20.10) génère le script de complétion officiel,
 ## même principe que go-task ci-dessus.
 _completion_hookup_docker() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     command -v docker >/dev/null 2>&1 || return 0
     ## WSL sans intégration Docker Desktop : /usr/bin/docker est un stub qui affiche "The command
     ## 'docker' could not be found in this WSL distro..." et sort en erreur. Le code retour est
@@ -183,10 +183,16 @@ _completion_hookup_docker() {
 ## (ex: `gco sta<TAB>` -> `gco staging`, comme `git checkout sta<TAB>`).
 ## La table alias -> sous-commande est dérivée de git-aliases.sh (source unique de vérité : un
 ## alias ajouté là-bas est hooké sans toucher ce fichier, et aucun alias fantôme ne subsiste ici).
-_COMPLETION_DIR="${CHEZMOI_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)}"
+_COMPLETION_DIR="${CHEZMOI_DIR:-$(CDPATH='' builtin cd "$(dirname "${BASH_SOURCE[0]:-$0}")" >/dev/null && pwd)}"
 _completion_git_alias_pairs() {
     [ -f "$_COMPLETION_DIR/git-aliases.sh" ] || return 0
-    sed -nE "s/^alias ([a-zA-Z]+)='git ([a-z-]+).*/\1 \2/p" "$_COMPLETION_DIR/git-aliases.sh"
+    local ligne sub
+    while IFS= read -r ligne; do
+        case "$ligne" in "alias "*"='git "[a-z]*) ;; *) continue ;; esac
+        ligne="${ligne#alias }"
+        sub="${ligne#*=\'git }"
+        printf '%s %s\n' "${ligne%%=*}" "${sub%%[!a-z-]*}"
+    done < "$_COMPLETION_DIR/git-aliases.sh"
 }
 
 ## zsh : compsys fournit déjà une complétion git complète et paresseuse -- "compdef _git
@@ -217,7 +223,7 @@ _COMPLETION_GIT_COMPLETION_PATHS=(
     "$HOME/.git-completion.bash"
 )
 _completion_source_git_completion_bash() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     declare -f __git_complete >/dev/null 2>&1 && return 0
     local p
     for p in "${_COMPLETION_GIT_COMPLETION_PATHS[@]}"; do
@@ -237,7 +243,7 @@ _completion_git_completion_bash_available() {
 }
 
 _completion_hookup_git_aliases() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     _completion_source_git_completion_bash
     declare -f __git_complete >/dev/null 2>&1 || return 0
     local a sub
@@ -263,7 +269,7 @@ EOF
 ## Désactivable via CHEZMOI_NO_LAZY_COMPLETION=1 (comportement eager d'avant : tout chargé au
 ## démarrage, utile pour un shell non-interactif/déboguage où il n'y aura jamais de <TAB>).
 _completion_lazy_dispatch() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local cmd="$1" loader="$2"
     "$loader"
     ## "complete -p <cmd>" sous zsh/bashcompinit ignore parfois le filtre par commande et renvoie
@@ -298,7 +304,7 @@ _completion_has_native_zsh_completion() {
 }
 
 _completion_install_hookups() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     if [ -n "$CHEZMOI_NO_LAZY_COMPLETION" ]; then
         _completion_hookup_task
         _completion_hookup_docker
