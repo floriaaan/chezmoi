@@ -170,6 +170,8 @@ echo b >> f
 true
 (exit 7)
 echo "code=$?" >> $OUT
+chezmoi prompt dir exitcode > /dev/null
+(exit 42)
 EOF
     local vu
     vu=$(sans_couleur < "$W/ecran")
@@ -178,6 +180,8 @@ EOF
     assert_match '⎇ autre-branche ●' "$vu" "prompt: modification en cours signalée"
     assert_not_match '⎇ main ●' "$vu" "prompt: dépôt propre non signalé comme modifié"
     assert_eq 7 "$(valeur code)" "prompt: code de sortie de la commande précédente préservé"
+
+    assert_match '✘ 42' "$vu" "prompt: code d'erreur affiché, malgré les autres fonctions lancées avant le prompt"
 
     ## Noms piégés : branche et dossier, substitution directe et échappement octal, tous les thèmes.
     git -C "$W/depot" checkout -q -f main
