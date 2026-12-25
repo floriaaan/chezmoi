@@ -163,8 +163,12 @@ gtag() {
     local tags distants="" major_n minor_n patch_n last_tag
     tags=$(git tag --no-column -l)
     printf "%b\n" "${_GTAG_INFO}gtag: lecture des tags d'origin…${_GTAG_RESET}" >&2
-    if distants=$(git ls-remote --tags --refs origin 2>/dev/null </dev/null); then
-        distants=$(printf '%s\n' "$distants" | sed 's|^.*refs/tags/||')
+    ## Serveur injoignable (VPN coupé) : 5 s d'attente par essai, si aucune commande ssh n'est réglée.
+    local ssh_cmd="$GIT_SSH_COMMAND" refs=""
+    [ -n "$ssh_cmd$GIT_SSH" ] || ssh_cmd=$(git config core.sshCommand)
+    [ -n "$ssh_cmd$GIT_SSH" ] || ssh_cmd="ssh -o ConnectTimeout=5"
+    if refs=$([ -n "$ssh_cmd" ] && export GIT_SSH_COMMAND="$ssh_cmd"; git ls-remote --tags --refs origin 2>/dev/null </dev/null); then
+        distants=$(printf '%s\n' "$refs" | sed 's|^.*refs/tags/||')
         tags="${tags}"$'\n'"${distants}"
     else
         printf "%b\n" "${_GTAG_WARN}gtag: tags d'origin illisibles (hors ligne ?), numéro calculé d'après les seuls tags locaux${_GTAG_RESET}" >&2
@@ -242,9 +246,18 @@ gtag() {
     fi
 
     ## Rien n'est supprimé avant cette ligne.
+    ## Sur origin, l'ancien tag est remplacé en une fois (push --force) : si l'envoi est refusé, il y
+    ## reste. Exception, tag déjà sur ce même commit : supprimé puis renvoyé, sinon origin ne verrait
+    ## aucun changement et ne relancerait pas de déploiement.
+    local -a push_force
+    push_force=()
     if [ "$force" -eq 1 ]; then
+        push_force=(--force)
         [ -n "$ancien" ] && git tag -d "$new_tag" >/dev/null 2>&1
-        git push origin ":refs/tags/${new_tag}" >/dev/null 2>&1
+        case $'\n'"$refs"$'\n' in
+            *$'\n'"$(git rev-parse HEAD)"$'\t'"refs/tags/${new_tag}"$'\n'*)
+                git push origin ":refs/tags/${new_tag}" >/dev/null 2>&1 ;;
+        esac
     fi
 
     if ! git tag "$new_tag"; then
@@ -252,7 +265,7 @@ gtag() {
         printf "%b\n" "${_GTAG_ERR}gtag: échec création du tag${_GTAG_RESET}" >&2
         return 1
     fi
-    if ! git push origin "refs/tags/${new_tag}"; then
+    if ! git push ${push_force[@]+"${push_force[@]}"} origin "refs/tags/${new_tag}"; then
         ## Sans ce retour arrière, le prochain calcul partirait d'un tag que personne d'autre ne voit.
         if [ -n "$ancien" ]; then
             git update-ref "refs/tags/${new_tag}" "$ancien"

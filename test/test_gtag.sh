@@ -183,3 +183,28 @@ test_gtag_ignores_column_setting() {
         assert_match "'9\.9\.10'" "$(gtag patch --dry-run 2>/dev/null)" "column.ui=always ne trouble pas la lecture des tags"
     )
 }
+
+test_gtag_refused_replacement_keeps_remote_tag() {
+    (
+        _gtag_depot 1.0.0 1.0.1-dev
+        git push -q origin --tags 2>/dev/null
+        local avant
+        avant=$(git rev-parse HEAD)
+        git commit -q --allow-empty -m "suite"
+        printf '#!/bin/sh\nexit 1\n' > ../origin.git/hooks/pre-receive
+        chmod +x ../origin.git/hooks/pre-receive
+        printf '\n' | gtag patch --dev >/dev/null 2>&1
+        assert_eq "$avant" "$(git ls-remote origin refs/tags/1.0.1-dev | cut -f1)" "envoi refusé par origin: l'ancien tag distant y reste"
+    )
+}
+
+test_gtag_same_commit_is_sent_again() {
+    (
+        _gtag_depot 1.0.0 1.0.1-dev
+        git push -q origin --tags 2>/dev/null
+        printf '#!/bin/sh\ncat >> recus\n' > ../origin.git/hooks/pre-receive
+        chmod +x ../origin.git/hooks/pre-receive
+        printf '\n' | gtag patch --dev >/dev/null 2>&1
+        assert_eq 2 "$(wc -l < ../origin.git/recus | tr -d ' ')" "même commit: supprimé puis renvoyé, origin voit un nouveau tag"
+    )
+}
