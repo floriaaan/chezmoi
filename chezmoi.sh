@@ -10,7 +10,15 @@ unset _chezmoi_self
 
 # Le fichier VERSION est l'unique source de vérité (pas de numéro dupliqué en dur ici)
 CHEZMOI_VERSION="$(cat "$CHEZMOI_DIR/VERSION" 2>/dev/null)"
-[ -z "$CHEZMOI_VERSION" ] && CHEZMOI_VERSION="0.0.0"
+
+## Vrai si $1 est un numéro de version : chiffres et points, sur une seule ligne. À appliquer à toute
+## version lue dans un fichier ou reçue du réseau : elle finit dans le prompt, que le shell ré-évalue.
+_chezmoi_is_version() {
+    case "$1" in
+        ""|*[!0-9.]*|.*|*.|*..*) return 1 ;;
+    esac
+}
+_chezmoi_is_version "$CHEZMOI_VERSION" || CHEZMOI_VERSION="0.0.0"
 
 CHEZMOI_CACHE="$HOME/.cache/chezmoi_last_check"
 
@@ -472,14 +480,15 @@ _chezmoi_check_update() {
     mkdir -p "$(dirname "$CHEZMOI_CACHE")"
     local now last_check
     now=$(date +%s)
-    last_check=$(cat "$CHEZMOI_CACHE" 2>/dev/null || echo 0)
+    last_check=$(cat "$CHEZMOI_CACHE" 2>/dev/null)
+    case "$last_check" in ""|*[!0-9]*) last_check=0 ;; esac
     [ $((now - last_check)) -lt 86400 ] && return
     (
         local remote_version
         remote_version=$(curl -fsSL --max-time 2 \
             "https://raw.githubusercontent.com/${CHEZMOI_REPO}/main/VERSION" 2>/dev/null)
         ## Un vrai numéro de version uniquement (pas une page d'erreur/portail captif).
-        if printf '%s' "$remote_version" | grep -Eq '^[0-9]+(\.[0-9]+)*$'; then
+        if _chezmoi_is_version "$remote_version"; then
             printf '%s\n' "$remote_version" > "$CHEZMOI_REMOTE_VERSION_FILE"
             echo "$now" > "$CHEZMOI_CACHE"
         fi
@@ -512,7 +521,7 @@ fi
 ## rattrape la distante et la notice disparaît toute seule. Pas de fetch en session distante.
 if [ -z "$CHEZMOI_NO_UPDATE_CHECK" ] && [ -z "$CHEZMOI_REMOTE" ]; then
     _chezmoi_remote_version=$(cat "$CHEZMOI_REMOTE_VERSION_FILE" 2>/dev/null)
-    if [ -n "$_chezmoi_remote_version" ] && _chezmoi_version_newer "$_chezmoi_remote_version" "$CHEZMOI_VERSION"; then
+    if _chezmoi_is_version "$_chezmoi_remote_version" && _chezmoi_version_newer "$_chezmoi_remote_version" "$CHEZMOI_VERSION"; then
         if [ -n "$ZSH_VERSION" ]; then
             _CHEZMOI_PROMPT_NOTICE="${_CHEZMOI_PROMPT_NOTICE:+$_CHEZMOI_PROMPT_NOTICE }%F{179}⬆ v${_chezmoi_remote_version} dispo (chezmoi update)%f"
         else

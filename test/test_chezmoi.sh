@@ -303,6 +303,14 @@ test_version_newer_compares_numerically_per_field() {
     assert_failure "1.9.0 < 1.9.1" -- _chezmoi_version_newer 1.9.0 1.9.1
 }
 
+test_is_version_rejects_anything_but_a_number() {
+    assert_success "1.10.0 est un numéro de version" -- _chezmoi_is_version 1.10.0
+    assert_failure "vide rejeté" -- _chezmoi_is_version ""
+    assert_failure "texte rejeté" -- _chezmoi_is_version "<html>"
+    assert_failure "plusieurs lignes rejetées, même si la première est valide" -- _chezmoi_is_version "1.2.3"$'\n'"autre"
+    assert_failure "suffixe rejeté" -- _chezmoi_is_version "1.2.3 x"
+}
+
 ## Source le barrel dans un HOME jetable (cache "dernier check" frais -> aucun curl lancé) avec le
 ## fichier de version distante donné, et affiche la notice du premier prompt obtenue.
 _test_update_notice_for() {
