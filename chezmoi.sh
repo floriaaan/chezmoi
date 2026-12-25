@@ -6,7 +6,12 @@ CHEZMOI_REPO="floriaaan/chezmoi"
 # Détection du chemin du script, compatible bash ET zsh
 _chezmoi_self="${BASH_SOURCE[0]:-$0}"
 case "$_chezmoi_self" in */*) ;; *) _chezmoi_self="./$_chezmoi_self" ;; esac
-CHEZMOI_DIR="$(cd "${_chezmoi_self%/*}/" && pwd)"
+## Ni hook chpwd, ni fonction ou alias "cd", ni CDPATH : ce qu'ils affichent finirait dans CHEZMOI_DIR.
+if [ -n "$ZSH_VERSION" ]; then
+    CHEZMOI_DIR="$(CDPATH='' builtin cd -q "${_chezmoi_self%/*}/" && builtin pwd)"
+else
+    CHEZMOI_DIR="$(CDPATH='' builtin cd "${_chezmoi_self%/*}/" >/dev/null && builtin pwd)"
+fi
 unset _chezmoi_self
 
 # Le fichier VERSION est l'unique source de vérité (pas de numéro dupliqué en dur ici)
@@ -39,8 +44,22 @@ _CHEZMOI_RESET='\033[0m'
 
 ## --- Activation de la compat "complete" bash sous zsh (pour l'autocomplétion de z) ---
 if [ -n "$ZSH_VERSION" ]; then
-    ## Déjà fait par le ~/.zshrc ou un framework (oh-my-zsh...) : ne pas payer compinit deux fois.
-    typeset -f compdef >/dev/null || { autoload -Uz compinit && compinit -u; }
+    ## Déjà fait par le ~/.zshrc ou un framework (oh-my-zsh...) : ne pas payer compinit deux fois, sauf
+    ## si des complétions ont été ajoutées à fpath depuis (nombre de fichiers noté par compinit en
+    ## tête de son cache).
+    _chezmoi_compinit_done() {
+        emulate -L zsh -o extended_glob
+        # shellcheck disable=SC2154  # _comp_dumpfile : posée par compinit
+        typeset -f compdef >/dev/null && [ -r "$_comp_dumpfile" ] || return 1
+        local entete
+        local -a fichiers
+        IFS= read -r entete < "$_comp_dumpfile"
+        # shellcheck disable=SC2206,SC2296  # syntaxe zsh, même motif que compinit
+        eval 'fichiers=( ${^~fpath:/.}/^([^_]*|*~|*.zwc)(N) )'
+        [[ "$entete" == "#files: ${#fichiers}"[[:space:]]* ]]
+    }
+    _chezmoi_compinit_done || { autoload -Uz compinit && compinit -u; }
+    unset -f _chezmoi_compinit_done
     autoload -Uz bashcompinit && bashcompinit
 fi
 
@@ -101,7 +120,7 @@ chezmoi() {
                 printf "%b\n" "${_CHEZMOI_OK}chezmoi: déjà à jour${_CHEZMOI_RESET}"
                 return 0
             fi
-            date +%s > "$CHEZMOI_CACHE"
+            date +%s >| "$CHEZMOI_CACHE"
             printf "%b\n" "${_CHEZMOI_OK}chezmoi: mis à jour, rechargement...${_CHEZMOI_RESET}"
             source "$CHEZMOI_DIR/chezmoi.sh"
             ;;
@@ -505,8 +524,8 @@ _chezmoi_check_update() {
             "https://raw.githubusercontent.com/${CHEZMOI_REPO}/main/VERSION" 2>/dev/null)
         ## Un vrai numéro de version uniquement (pas une page d'erreur/portail captif).
         if _chezmoi_is_version "$remote_version"; then
-            printf '%s\n' "$remote_version" > "$CHEZMOI_REMOTE_VERSION_FILE"
-            echo "$now" > "$CHEZMOI_CACHE"
+            printf '%s\n' "$remote_version" >| "$CHEZMOI_REMOTE_VERSION_FILE"
+            echo "$now" >| "$CHEZMOI_CACHE"
         fi
     ) >/dev/null 2>&1 & disown 2>/dev/null
 }

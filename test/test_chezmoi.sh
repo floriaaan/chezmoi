@@ -349,3 +349,25 @@ test_update_notice_hidden_without_cached_remote_version() {
     out=$(_test_update_notice_for "")
     assert_eq "" "$out" "aucun fetch encore fait (fichier absent) -> pas de notice"
 }
+
+test_chezmoi_loads_when_cd_prints() {
+    local s avant
+    for s in bash zsh; do
+        command -v "$s" >/dev/null 2>&1 || continue
+        for avant in 'chpwd() { ls; }' 'cd() { builtin cd "$@" && ls; }' "CDPATH='$_test_repo_dir/..'"; do
+            assert_success "$s: chargement malgré « $avant »" -- env HOME="$(mktemp -d)" CHEZMOI_NO_UPDATE_CHECK=1 "$s" -c \
+                "$avant; builtin cd '$_test_repo_dir/..'; . '${_test_repo_dir##*/}/chezmoi.sh'; typeset -f gtag >/dev/null"
+        done
+    done
+}
+
+test_chezmoi_zsh_sees_completions_added_after_compinit() {
+    command -v zsh >/dev/null 2>&1 || { _test_skip "zsh absent"; return 0; }
+    local h avant
+    h=$(mktemp -d)
+    mkdir "$h/comp"
+    echo '#compdef montruc' > "$h/comp/_montruc"
+    avant="autoload -Uz compinit; compinit -u"
+    assert_match "_montruc" "$(HOME="$h" ZDOTDIR="$h" CHEZMOI_NO_UPDATE_CHECK=1 zsh -fc "$avant; fpath+=('$h/comp'); . '$_test_repo_dir/chezmoi.sh'; echo \$_comps[montruc]" 2>&1)" "zsh: complétion ajoutée après compinit prise en compte"
+    assert_eq "" "$(HOME="$h" ZDOTDIR="$h" CHEZMOI_NO_UPDATE_CHECK=1 zsh -fc "$avant; compinit() { echo RELANCE; }; . '$_test_repo_dir/chezmoi.sh'" 2>&1)" "zsh: compinit déjà à jour, pas relancé"
+}

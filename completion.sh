@@ -183,7 +183,7 @@ _completion_hookup_docker() {
 ## (ex: `gco sta<TAB>` -> `gco staging`, comme `git checkout sta<TAB>`).
 ## La table alias -> sous-commande est dérivée de git-aliases.sh (source unique de vérité : un
 ## alias ajouté là-bas est hooké sans toucher ce fichier, et aucun alias fantôme ne subsiste ici).
-_COMPLETION_DIR="${CHEZMOI_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)}"
+_COMPLETION_DIR="${CHEZMOI_DIR:-$(CDPATH='' builtin cd "$(dirname "${BASH_SOURCE[0]:-$0}")" >/dev/null && pwd)}"
 _completion_git_alias_pairs() {
     [ -f "$_COMPLETION_DIR/git-aliases.sh" ] || return 0
     local ligne sub
