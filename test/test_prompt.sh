@@ -353,7 +353,8 @@ test_prompt_timer_both_mechanisms() {
     for force in "" "_CMD_TIMER_PS0=0; PS0="; do
         out=$({ printf 'true\n'; sleep 4; printf 'sleep 3\necho "duree=[$_duration_text]"\ntrue\necho "ensuite=[$_duration_text]"\n'; } \
             | _prompt_bash_session "autre_hook() { true; }; PROMPT_COMMAND='autre_hook;'" "$force")
-        assert_match "duree=\[3s\]" "$out" "durée: la commande seule est comptée, pas l'attente au clavier (${force:-PS0})"
+        ## 3 ou 4 : horloge en secondes entières. L'attente au clavier comptée donnerait au moins 7.
+        assert_match "duree=\[[34]s\]" "$out" "durée: la commande seule est comptée, pas l'attente au clavier (${force:-PS0})"
         assert_match "ensuite=\[\]" "$out" "durée: effacée à la commande suivante (${force:-PS0})"
     done
 }
