@@ -6,6 +6,8 @@ Mise à niveau : fiabilité, sécurité, vitesse. Aucun nom de commande, d'optio
 Ce que vous verrez changer :
 - fix: `gtag` — le numéro part aussi des tags d'origin, `v1.4.2` compte comme `1.4.2` (numéro proposé toujours sans préfixe) ; la question rappelle « dernier → nouveau » ; un tag de production depuis `staging` est signalé ; `--rc` avec `--dev`, ou `major` avec `patch`, sont refusés ; rien n'est supprimé avant l'accord ; un envoi raté ne laisse pas de tag local ; sans réponse possible (script), c'est non. Entrée = oui, comme avant
 - fix: `ssh` — le `~/.bashrc` du serveur est chargé avant la configuration embarquée (`CHEZMOI_SSH_NO_BASHRC=1` revient au comportement précédent) ; options groupées comprises (`-vp 2222`, `-Ai clé`, `-fN`) ; `-O`, `-W`, `-s` et `-o RemoteCommand` laissés intacts ; `ssh-chezmoi-test` ne classe plus un hôte injoignable comme incompatible
+- fix: `gtag --dev`/`--force` — si origin refuse l'envoi, l'ancien tag y reste
+- fix: batterie macOS — n'est plus affichée « en charge » quand elle se décharge
 - fix: `appssh` — sous macOS (bash 3.2), arrêter un double tunnel (`appssh a b -r db`) ferme bien les deux ; ils restaient ouverts
 - fix: `ssh` — prompt et alias arrivent aussi sur un serveur équipé de bash 3.2
 - fix: `extract` — demande avant de remplacer un fichier existant ; sans réponse possible, n'extrait rien
@@ -24,6 +26,9 @@ Sous zsh, réparé :
 
 Sous le capot :
 - fix: `z` — plus de liste perdue avec plusieurs terminaux ouverts ; `~/.zdirs` lisible par son seul propriétaire
+- fix: chargement — fonctionne même si `cd` affiche quelque chose (hook `chpwd`, `CDPATH`...)
+- fix: `config`/`z` — rien n'est perdu si l'écriture échoue ; `set -o noclobber` et fichiers en lien symbolique pris en compte
+- fix: prompt — git interrogé sans verrouiller l'index : ne gêne plus un `git add` lancé ailleurs
 - fix: `config` — une variable posée avant le chargement (`CHEZMOI_PROMPT_THEME`...) est gardée si la clé n'est pas enregistrée
 - fix: un `PROMPT_COMMAND` finissant par `;` ne provoque plus d'erreur à chaque prompt
 - refactor: `prompt.sh`/`prompt.zsh` — les textes venus de l'extérieur sont référencés, plus recopiés ; un seul appel à git

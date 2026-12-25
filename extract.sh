@@ -148,13 +148,13 @@ _extract_run() {
         *.tar)            tar -xf "$archive" -C "$dir" ;;
         *.gz)
             if [ "$dir" = "." ]; then gunzip -k ${force[@]+"${force[@]}"} "$archive"
-            else gunzip -k -c "$archive" > "$dir/$nom"; fi ;;
+            else gunzip -k -c "$archive" >| "$dir/$nom"; fi ;;
         *.bz2)
             if [ "$dir" = "." ]; then bunzip2 -k ${force[@]+"${force[@]}"} "$archive"
-            else bunzip2 -k -c "$archive" > "$dir/$nom"; fi ;;
+            else bunzip2 -k -c "$archive" >| "$dir/$nom"; fi ;;
         *.xz)
             if [ "$dir" = "." ]; then unxz -k ${force[@]+"${force[@]}"} "$archive"
-            else unxz -k -c "$archive" > "$dir/$nom"; fi ;;
+            else unxz -k -c "$archive" >| "$dir/$nom"; fi ;;
         *.zip) unzip -q ${force[@]+"${force[@]}"} "$archive" -d "$dir" ;;
         *.7z)  7z x ${force[@]+"${force[@]}"} "$archive" -o"$dir" >/dev/null ;;
         *.rar) unrar x ${force[@]+"${force[@]}"} "$archive" "$dir/" >/dev/null ;;
