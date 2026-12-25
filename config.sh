@@ -120,6 +120,7 @@ _chezmoi_config_apply() {
         prompt.theme)    CHEZMOI_PROMPT_THEME="$val" ;;
         prompt.segments) CHEZMOI_PROMPT_SEGMENTS="$val" ;;
         ssh.modules)     _SSH_CHEZMOI_MODULES="$val" ;;
+        # shellcheck disable=SC2034  # lue par chezmoi.sh
         modules.disabled) CHEZMOI_MODULES_DISABLED="$val" ;;
     esac
 }
@@ -219,7 +220,7 @@ _chezmoi_config_edit() {
     [ -f "$CHEZMOI_CONFIG_FILE" ] || : > "$CHEZMOI_CONFIG_FILE"
     local editor="${EDITOR:-vi}"
     if ! command -v "$editor" >/dev/null 2>&1; then
-        editor=vi
+        editor="vi"
         if ! command -v "$editor" >/dev/null 2>&1; then
             printf "%b\n" "${_CONFIG_ERR}chezmoi config: aucun éditeur disponible (\$EDITOR non défini/introuvable et 'vi' absent)${_CONFIG_RESET}" >&2
             return 1

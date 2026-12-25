@@ -74,16 +74,16 @@ _prompt_truncate_path() {
     fi
     local stripped="${full#\~}"
     stripped="${stripped#/}"
-    local -a segs
-    IFS='/' read -ra segs <<< "$stripped"
-    local n=${#segs[@]}
+    local -a morceaux
+    IFS='/' read -ra morceaux <<< "$stripped"
+    local n=${#morceaux[@]}
     if [ "$n" -le 2 ]; then
-        printf '…/%s' "$(_prompt_join_last "$n" "${segs[@]}")"
+        printf '…/%s' "$(_prompt_join_last "$n" "${morceaux[@]}")"
         return
     fi
     local i candidate
     for ((i = n; i >= 2; i--)); do
-        candidate="…/$(_prompt_join_last "$i" "${segs[@]}")"
+        candidate="…/$(_prompt_join_last "$i" "${morceaux[@]}")"
         if [ "${#candidate}" -le "$_PROMPT_PATH_MAXLEN" ] || [ "$i" -eq 2 ]; then
             printf '%s' "$candidate"
             return
@@ -497,6 +497,7 @@ _build_ps1_agnoster() {
 ## $debian_chroot. Pas de dispatch par segment ici : le vrai bash n'en a pas, donc prompt.segments
 ## ne s'applique pas à ce thème (contrairement aux trois autres).
 _build_ps1_default() {
+    # shellcheck disable=SC2154  # posée par /etc/bash.bashrc sur Debian/Ubuntu
     PS1='${debian_chroot:+($debian_chroot)}\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 }
 ## chezmoi:theme-end default

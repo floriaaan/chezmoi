@@ -4,6 +4,7 @@
 
 if [ -n "$ZSH_VERSION" ]; then
     HISTSIZE=50000
+    # shellcheck disable=SC2034  # variable de zsh
     SAVEHIST=50000
     HISTFILE="${HISTFILE:-$HOME/.zsh_history}"
 
@@ -15,6 +16,7 @@ if [ -n "$ZSH_VERSION" ]; then
     setopt INC_APPEND_HISTORY   # écriture immédiate après chaque commande
     setopt HIST_VERIFY          # relit une expansion d'historique avant exécution
 
+    # shellcheck disable=SC2034  # variable de zsh
     HISTORY_IGNORE="(ls|cd|pwd|exit|clear|history)"
 
     if [[ -o interactive ]]; then

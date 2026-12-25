@@ -124,6 +124,7 @@ EOF
         PATH="$_appssh_tmp/bin:$PATH" bash -c 'source "$1/appssh.sh"; main "$2" exemple portail -p db' \
             appssh "$_appssh_test_repo" "$_appssh_tmp/config" > "$_appssh_tmp/output" 2>&1 &
         cli_pid=$!
+        # shellcheck disable=SC2034  # simple compteur d'essais
         for attempt in 1 2 3 4 5 6 7 8 9 10; do
             [ "$(wc -l < "$APPSSH_TEST_EVENTS" | tr -d ' ')" -ge 2 ] && break
             sleep 0.1

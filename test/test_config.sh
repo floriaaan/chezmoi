@@ -8,7 +8,8 @@ _test_repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 ## de prompt.sh/.zsh sourcés après ce fichier (pollution suivant l'ordre de découverte de
 ## compgen -A function, qui n'est pas garanti être l'ordre alphabétique des fichiers test_*.sh).
 _test_config_orig_xdg_config_home="$XDG_CONFIG_HOME"
-export XDG_CONFIG_HOME=$(mktemp -d)
+XDG_CONFIG_HOME=$(mktemp -d)
+export XDG_CONFIG_HOME
 source "$_test_repo_dir/config.sh"
 export XDG_CONFIG_HOME="$_test_config_orig_xdg_config_home"
 

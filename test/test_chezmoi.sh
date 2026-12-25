@@ -11,7 +11,8 @@ _test_repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 ## sourcés après ce fichier (pollution suivant l'ordre de découverte de compgen -A function, qui
 ## n'est pas garanti être l'ordre alphabétique des fichiers test_*.sh).
 _test_chezmoi_orig_xdg_config_home="$XDG_CONFIG_HOME"
-export XDG_CONFIG_HOME=$(mktemp -d)
+XDG_CONFIG_HOME=$(mktemp -d)
+export XDG_CONFIG_HOME
 source "$_test_repo_dir/chezmoi.sh"
 export XDG_CONFIG_HOME="$_test_chezmoi_orig_xdg_config_home"
 
@@ -245,6 +246,7 @@ test_chezmoi_prompt_set_joins_bare_args_with_space() {
 test_chezmoi_prompt_unset_resets_to_theme_default() {
     (
         CHEZMOI_CONFIG_DIR=$(mktemp -d)
+        # shellcheck disable=SC2034  # lue par config.sh
         CHEZMOI_CONFIG_FILE="$CHEZMOI_CONFIG_DIR/config"
         chezmoi prompt dir >/dev/null
         chezmoi prompt unset >/dev/null

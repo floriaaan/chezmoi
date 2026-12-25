@@ -1,3 +1,4 @@
+# shellcheck disable=SC2088  # les "~/..." de ce fichier sont des textes à afficher, pas des chemins
 ## --- Tests: prompt.sh / prompt.zsh (troncature de chemin + repère SSH) ---
 
 _test_repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
@@ -276,7 +277,7 @@ test_prompt_notice_consumed_after_first_prompt_zsh() {
         PROMPT=$'\n''infos'$'\n''❯ '
         _CHEZMOI_PROMPT_NOTICE="chezmoi v9.9.9"
         _chezmoi_prompt_inject_notice
-        local first="$PROMPT"
+        assert_match "v9\.9\.9" "$PROMPT" "zsh: le premier prompt porte la notice"
         PROMPT=$'\n''infos'$'\n''❯ '
         _chezmoi_prompt_inject_notice
         assert_eq $'\n''infos'$'\n''❯ ' "$PROMPT" "zsh: les prompts suivants ne portent plus la notice"

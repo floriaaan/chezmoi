@@ -2,8 +2,8 @@
 ## --- Parcours essentiels, dans de VRAIES sessions interactives (bash -i / zsh -i) ---
 ## Usage : bash test/parcours.sh <bash|zsh> [motif]
 ##
-## Complète test/run.sh, qui appelle les fonctions une par une (sous "emulate -L bash" côté zsh) et
-## ne voit donc ni les hooks de prompt, ni les différences de découpage de zsh natif. Ici le script
+## Complète test/run.sh, qui appelle les fonctions une par une et ne voit donc ni les hooks de
+## prompt, ni le chargement complet. Ici le script
 ## pilote toujours sous bash, et lance le shell testé avec un HOME jetable dont le fichier de
 ## démarrage source le barrel -- exactement comme chez un utilisateur. Aucun réseau : ssh, ss et curl
 ## sont des leurres placés en tête de PATH, les dépôts distants sont des dossiers locaux.

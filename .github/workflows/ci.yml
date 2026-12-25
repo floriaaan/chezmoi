@@ -4,28 +4,54 @@ on:
   push:
   pull_request:
 
+# Le jeton de ces jobs ne peut que lire le dépôt.
+permissions:
+  contents: read
+
+# Actions figées par empreinte (une étiquette comme v4 peut être déplacée par son auteur).
+# Pour mettre à jour : git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'
+
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: shellcheck
+        # Tous les fichiers, avertissements compris. Exceptions : à justifier sur la ligne concernée.
+        run: shellcheck --version && shellcheck -S warning -s bash ./*.sh test/*.sh
+      - name: syntaxe zsh
+        # shellcheck ne connaît pas zsh : tout ce que zsh charge est au moins relu par lui.
         run: |
-          # prompt.zsh exclu : syntaxe zsh pure (%F{}, add-zsh-hook), pas une cible shellcheck.
-          # -S error : la dette de warnings pré-existante (gtag.sh notamment) reste visible
-          # mais ne bloque pas ce changeset ; les erreurs réelles font toujours échouer le job.
-          shellcheck -S error -s bash chezmoi.sh git-aliases.sh gtag.sh z.sh completion.sh colors.sh \
-            history.sh ports.sh extract.sh ssh.sh appssh.sh docker.sh net.sh test/*.sh
+          sudo apt-get update && sudo apt-get install -y zsh
+          for f in prompt.zsh $(ls ./*.sh | grep -v appssh.sh); do
+            echo "$f" && zsh -n "$f" || exit 1
+          done
 
   test:
-    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest]
         shell: [bash, zsh]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: install zsh
-        if: matrix.shell == 'zsh'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: installe zsh
+        if: matrix.os == 'ubuntu-latest'
         run: sudo apt-get update && sudo apt-get install -y zsh
-      - name: run tests
+      - name: shells fournis par macOS (bash 3.2), pas ceux de Homebrew
+        if: matrix.os == 'macos-latest'
+        run: echo "/bin" >> "$GITHUB_PATH"
+      - name: versions
+        run: bash --version | head -n 1; zsh --version; git --version
+      - name: tests unitaires
         run: ${{ matrix.shell }} test/run.sh
+      - name: parcours en session réelle
+        if: always()
+        run: bash test/parcours.sh ${{ matrix.shell }}

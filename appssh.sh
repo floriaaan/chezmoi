@@ -68,6 +68,7 @@ add_host() {
     hosts+=("$1")
 }
 
+# shellcheck disable=SC2053  # comparaison par motif voulue : "Host *-dev" est un motif
 host_matches() {
     local host="$1" pattern matched=0
     shift
@@ -112,6 +113,7 @@ discover_ssh_hosts() {
                 fi
                 for pattern in "${args[@]}"; do
                     [[ -n "$pattern" ]] || continue
+                    # shellcheck disable=SC2088  # on cherche ici un ~ littéral du fichier
                     case "$pattern" in
                         '~/'*) pattern="$HOME/${pattern:2}" ;;
                         '~'*) fail "Unsupported Include home expansion: $pattern" ;;
