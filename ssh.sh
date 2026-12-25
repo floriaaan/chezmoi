@@ -236,6 +236,8 @@ _ssh_build_payload() {
 ##     bash — on l'isole dans un `bash -c '...'` explicite pour ne pas dépendre du shell qui
 ##     exécute cette commande côté sshd (souvent le login shell de l'utilisateur, potentiellement
 ##     sh/dash pour un compte de service : testé et sûr avec dash comme interprète externe).
+##     bash 3.2 (macOS) lit un --rcfile <(...) comme un fichier vide : la config y passe par une
+##     variable d'environnement, évaluée puis effacée par le tout premier PROMPT_COMMAND.
 ##   - autre shell (zsh...) : pas d'équivalent à `--rcfile` sans fichier ; ZDOTDIR pointé sur un
 ##     dossier `mktemp -d` contenant un `.zshrc` qui se supprime dès sa première ligne
 ##     (cf. _ssh_remote_prelude).
@@ -246,7 +248,13 @@ _ssh_remote_command() {
         printf '%s' \
 "export CHEZMOI_REMOTE=1; \
 if command -v base64 >/dev/null 2>&1 && command -v bash >/dev/null 2>&1; then \
-exec bash -c 'exec bash --rcfile <(printf \"%s\" \"\$1\" | base64 -d 2>/dev/null) -i' _ '${b64}'; \
+exec bash -c 'if [ \"\${BASH_VERSINFO[0]}\" -ge 4 ]; then \
+exec bash --rcfile <(printf \"%s\" \"\$1\" | base64 -d 2>/dev/null) -i; \
+else \
+export _cz_rc=\"\$(printf \"%s\" \"\$1\" | base64 -d 2>/dev/null)\"; \
+export PROMPT_COMMAND=\"unset PROMPT_COMMAND; eval \\\"\\\$_cz_rc\\\"; unset _cz_rc; eval \\\"\\\$PROMPT_COMMAND\\\"\"; \
+exec bash --norc -i; \
+fi' _ '${b64}'; \
 else \
 printf '\\033[38;5;179mchezmoi: base64/bash indisponible côté distant, session normale\\033[0m\\n' >&2; \
 exec \"\${SHELL:-sh}\" -i; \
