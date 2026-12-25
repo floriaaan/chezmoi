@@ -21,7 +21,7 @@ assert_eq() {
         printf "%b\n" "${_TEST_OK}ok${_TEST_RESET} ${msg}"
         _test_tally P
     else
-        printf "%b\n" "${_TEST_ERR}not ok${_TEST_RESET} ${msg} (attendu: '${expected}', obtenu: '${actual}')"
+        printf "%b (attendu: '%s', obtenu: '%s')\n" "${_TEST_ERR}not ok${_TEST_RESET} ${msg}" "$expected" "$actual"
         _test_tally F
     fi
 }
@@ -33,7 +33,7 @@ assert_match() {
         printf "%b\n" "${_TEST_OK}ok${_TEST_RESET} ${msg}"
         _test_tally P
     else
-        printf "%b\n" "${_TEST_ERR}not ok${_TEST_RESET} ${msg} ('${string}' ne matche pas '${pattern}')"
+        printf "%b ('%s' ne matche pas '%s')\n" "${_TEST_ERR}not ok${_TEST_RESET} ${msg}" "$string" "$pattern"
         _test_tally F
     fi
 }
@@ -42,7 +42,7 @@ assert_not_match() {
     emulate -L bash 2>/dev/null
     local pattern="$1" string="$2" msg="${3:-}"
     if [[ "$string" =~ $pattern ]]; then
-        printf "%b\n" "${_TEST_ERR}not ok${_TEST_RESET} ${msg} ('${string}' matche '${pattern}', ne devrait pas)"
+        printf "%b ('%s' matche '%s', ne devrait pas)\n" "${_TEST_ERR}not ok${_TEST_RESET} ${msg}" "$string" "$pattern"
         _test_tally F
     else
         printf "%b\n" "${_TEST_OK}ok${_TEST_RESET} ${msg}"
