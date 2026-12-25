@@ -301,11 +301,20 @@ _prompt_read_battery() {
 }
 
 ## --- Timer de durée de commande ---
+## Le départ est noté au moment où une commande tapée est lancée, jamais pendant l'attente au clavier :
+## - bash >= 4.4 : PS0, évalué juste avant chaque commande ; l'expression n'affiche rien ;
+## - avant (bash 3.2 de macOS...) : trap DEBUG à usage unique, posé en toute fin de PROMPT_COMMAND
+##   par _prompt_ready et retiré dès la première commande.
 _cmd_timer_start=""
-_cmd_timer_trap() {
-    [ -z "$_cmd_timer_start" ] && _cmd_timer_start=$SECONDS
-}
-trap '_cmd_timer_trap' DEBUG
+if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then
+    _CMD_TIMER_PS0=1
+    case "$PS0" in
+        *_cmd_timer_start*) ;;
+        *) PS0="${PS0}"'${SECONDS:$((_cmd_timer_start = SECONDS, 0)):0}' ;;
+    esac
+else
+    _CMD_TIMER_PS0=0
+fi
 
 ## Durée de la commande précédente dans _duration_text ("1m5s", vide sous 3 s) ; remet le timer à zéro.
 _prompt_read_duration() {
@@ -519,10 +528,22 @@ _build_ps1() {
         *)         _build_ps1_default ;;
     esac
     _chezmoi_prompt_inject_notice
+    _PROMPT_PS1="$PS1"
 }
 
-## Idempotent : évite doublons/`;;` si chezmoi.sh est re-sourcé (ex: `chezmoi update`).
+## Dernière accroche avant la main à l'utilisateur. Sur un serveur, le ~/.bashrc du compte peut
+## recomposer PS1 dans PROMPT_COMMAND, après nous : on remet le nôtre.
+_prompt_ready() {
+    [ -n "$CHEZMOI_REMOTE" ] && PS1="$_PROMPT_PS1"
+    [ "$_CMD_TIMER_PS0" = 1 ] && return 0
+    ## Doit rester la dernière instruction : la suivante, même "return", déclencherait le trap.
+    trap '_cmd_timer_start=$SECONDS; trap - DEBUG' DEBUG
+}
+
+## Idempotent : pas de doublon si chezmoi.sh est re-sourcé (ex: `chezmoi update`). Un ";" ou des
+## espaces laissés en fin de PROMPT_COMMAND donneraient ";;", une erreur de syntaxe à chaque prompt.
+PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"
 case ";${PROMPT_COMMAND};" in
     *";_build_ps1;"*) ;;
-    *) PROMPT_COMMAND="_build_ps1${PROMPT_COMMAND:+;}${PROMPT_COMMAND}" ;;
+    *) PROMPT_COMMAND="_build_ps1${PROMPT_COMMAND:+;}${PROMPT_COMMAND};_prompt_ready" ;;
 esac

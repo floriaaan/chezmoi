@@ -327,3 +327,38 @@ test_prompt_notice_noop_when_empty() {
             -- _chezmoi_prompt_inject_notice
     )
 }
+
+## --- Accroches bash : ordre et cohabitation avec les réglages existants ---
+
+## Session bash interactive (config chezmoi chargée après les réglages $1), commandes sur stdin.
+_prompt_bash_session() {
+    local h
+    h=$(mktemp -d)
+    printf '%s\n' "$1" "export CHEZMOI_NO_UPDATE_CHECK=1" "source '$_test_repo_dir/chezmoi.sh'" "$2" > "$h/.bashrc"
+    HOME="$h" XDG_CONFIG_HOME="$h/.config" CHEZMOI_REMOTE="$3" bash --rcfile "$h/.bashrc" -i 2>&1
+}
+
+test_prompt_command_accepts_trailing_semicolon() {
+    local out pc
+    for pc in 'mon_hook; ' 'mon_hook;' 'mon_hook' ''; do
+        out=$(printf 'true\necho "pc=$PROMPT_COMMAND"\n' | _prompt_bash_session "mon_hook() { :; }; PROMPT_COMMAND='$pc'")
+        assert_not_match "syntax error|erreur de syntaxe" "$out" "PROMPT_COMMAND='$pc' avant chargement: aucune erreur"
+        assert_match "pc=_build_ps1;.*;_prompt_ready" "$out" "PROMPT_COMMAND='$pc': nos accroches encadrent le reste"
+    done
+}
+
+test_prompt_timer_both_mechanisms() {
+    local force out
+    for force in "" "_CMD_TIMER_PS0=0; PS0="; do
+        out=$({ printf 'true\n'; sleep 4; printf 'sleep 3\necho "duree=[$_duration_text]"\ntrue\necho "ensuite=[$_duration_text]"\n'; } \
+            | _prompt_bash_session "autre_hook() { true; }; PROMPT_COMMAND='autre_hook;'" "$force")
+        assert_match "duree=\[3s\]" "$out" "durée: la commande seule est comptée, pas l'attente au clavier (${force:-PS0})"
+        assert_match "ensuite=\[\]" "$out" "durée: effacée à la commande suivante (${force:-PS0})"
+    done
+}
+
+test_prompt_remote_wins_over_server_ps1() {
+    local out
+    out=$(printf 'true\necho "ps1=$PS1"\n' | _prompt_bash_session "PROMPT_COMMAND='PS1=SERVEUR'" "CHEZMOI_PROMPT_THEME=floriaaan" 1)
+    assert_match "ps1=.*❯" "$out" "session distante: le PROMPT_COMMAND du serveur n'écrase pas le prompt"
+}

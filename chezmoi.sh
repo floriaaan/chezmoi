@@ -40,7 +40,7 @@ _CHEZMOI_RESET='\033[0m'
 ## --- Activation de la compat "complete" bash sous zsh (pour l'autocomplétion de z) ---
 if [ -n "$ZSH_VERSION" ]; then
     ## Déjà fait par le ~/.zshrc ou un framework (oh-my-zsh...) : ne pas payer compinit deux fois.
-    (( $+functions[compdef] )) || { autoload -Uz compinit && compinit -u; }
+    typeset -f compdef >/dev/null || { autoload -Uz compinit && compinit -u; }
     autoload -Uz bashcompinit && bashcompinit
 fi
 

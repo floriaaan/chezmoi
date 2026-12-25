@@ -45,6 +45,8 @@ else
         history -c
         history -r
     }
+    ## Un ";" final déjà présent donnerait ";;" : erreur de syntaxe à chaque prompt.
+    PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"
     case ";${PROMPT_COMMAND};" in
         *";_chezmoi_history_sync;"*) ;;
         *) PROMPT_COMMAND="${PROMPT_COMMAND}${PROMPT_COMMAND:+;}_chezmoi_history_sync" ;;

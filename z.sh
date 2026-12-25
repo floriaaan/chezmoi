@@ -153,6 +153,8 @@ if [ -n "$ZSH_VERSION" ]; then
     autoload -Uz add-zsh-hook
     add-zsh-hook precmd _z_add
 else
+    ## Un ";" final déjà présent donnerait ";;" : erreur de syntaxe à chaque prompt.
+    PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"
     case ";${PROMPT_COMMAND};" in
         *";_z_add;"*) ;;
         *) PROMPT_COMMAND="_z_add${PROMPT_COMMAND:+;}${PROMPT_COMMAND}" ;;
