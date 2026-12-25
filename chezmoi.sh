@@ -5,11 +5,19 @@ CHEZMOI_REPO="floriaaan/chezmoi"
 
 # Détection du chemin du script, compatible bash ET zsh
 _chezmoi_self="${BASH_SOURCE[0]:-$0}"
-CHEZMOI_DIR="$(cd "$(dirname "$_chezmoi_self")" && pwd)"
+case "$_chezmoi_self" in */*) ;; *) _chezmoi_self="./$_chezmoi_self" ;; esac
+CHEZMOI_DIR="$(cd "${_chezmoi_self%/*}/" && pwd)"
 unset _chezmoi_self
 
 # Le fichier VERSION est l'unique source de vérité (pas de numéro dupliqué en dur ici)
-CHEZMOI_VERSION="$(cat "$CHEZMOI_DIR/VERSION" 2>/dev/null)"
+## Première ligne du fichier $1 dans _FIRST_LINE (vide si illisible), sans lancer de processus.
+_chezmoi_read_line() {
+    _FIRST_LINE=""
+    [ -r "$1" ] && IFS= read -r _FIRST_LINE < "$1"
+    return 0
+}
+_chezmoi_read_line "$CHEZMOI_DIR/VERSION"
+CHEZMOI_VERSION="$_FIRST_LINE"
 
 ## Vrai si $1 est un numéro de version : chiffres et points, sur une seule ligne. À appliquer à toute
 ## version lue dans un fichier ou reçue du réseau : elle finit dans le prompt, que le shell ré-évalue.
@@ -31,7 +39,8 @@ _CHEZMOI_RESET='\033[0m'
 
 ## --- Activation de la compat "complete" bash sous zsh (pour l'autocomplétion de z) ---
 if [ -n "$ZSH_VERSION" ]; then
-    autoload -Uz compinit && compinit -u
+    ## Déjà fait par le ~/.zshrc ou un framework (oh-my-zsh...) : ne pas payer compinit deux fois.
+    (( $+functions[compdef] )) || { autoload -Uz compinit && compinit -u; }
     autoload -Uz bashcompinit && bashcompinit
 fi
 
@@ -162,7 +171,7 @@ _chezmoi_doctor_check() {
 }
 
 _chezmoi_doctor() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     printf "%b\n" "${_CHEZMOI_INFO}chezmoi doctor${_CHEZMOI_RESET}"
     local ok
 
@@ -239,7 +248,7 @@ _chezmoi_modules_is_known() {
 ## convention que _ssh_prompt_segments_sanitize dans ssh.sh pour une liste dynamique similaire) --
 ## sans risque ici, cette fonction ne source aucun fichier de module.
 _chezmoi_modules_persist_disabled() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local list
     list=$(printf '%s\n' $1 | sort -u | tr '\n' ' ')
     list="${list% }"
@@ -261,7 +270,7 @@ _chezmoi_modules_persist_disabled() {
 ## "emulate -L bash" : la branche "enable" reconstruit la liste en bouclant sur
 ## CHEZMOI_MODULES_DISABLED (liste dynamique) -- même raison que _chezmoi_modules_persist_disabled.
 _chezmoi_modules_cmd() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     case "$1" in
         ""|list)
             _chezmoi_modules_list
@@ -396,7 +405,7 @@ EOF
 ## fork/exec un binaire). Tourne dans un sous-shell dédié : ne pollue jamais la session courante,
 ## et reflète le comportement réel (modules déjà désactivés via "chezmoi modules" restent sautés).
 _chezmoi_bench_now() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     ## EPOCHREALTIME est formatée selon LC_NUMERIC (ex: "1700000000,123456" en locale fr_FR) :
     ## la virgule casserait l'arithmétique awk faite dessus par l'appelant (awk n'y verrait que
     ## la partie entière). Normalisée en notation décimale à point ici, une bonne fois.
@@ -477,10 +486,17 @@ _chezmoi_version_newer() {
 }
 
 _chezmoi_check_update() {
-    mkdir -p "$(dirname "$CHEZMOI_CACHE")"
-    local now last_check
-    now=$(date +%s)
-    last_check=$(cat "$CHEZMOI_CACHE" 2>/dev/null)
+    [ -d "${CHEZMOI_CACHE%/*}" ] || mkdir -p "${CHEZMOI_CACHE%/*}"
+    local now="" last_check
+    if [ -n "$ZSH_VERSION" ]; then
+        zmodload zsh/datetime 2>/dev/null
+        now="$EPOCHSECONDS"
+    else
+        printf -v now '%(%s)T' -1 2>/dev/null   # bash >= 4.2 ; sinon "date" ci-dessous
+    fi
+    case "$now" in ""|*[!0-9]*) now=$(date +%s) ;; esac
+    _chezmoi_read_line "$CHEZMOI_CACHE"
+    last_check="$_FIRST_LINE"
     case "$last_check" in ""|*[!0-9]*) last_check=0 ;; esac
     [ $((now - last_check)) -lt 86400 ] && return
     (
@@ -520,8 +536,9 @@ fi
 ## chaque démarrage de shell : après "chezmoi update" (qui re-source le barrel), la version locale
 ## rattrape la distante et la notice disparaît toute seule. Pas de fetch en session distante.
 if [ -z "$CHEZMOI_NO_UPDATE_CHECK" ] && [ -z "$CHEZMOI_REMOTE" ]; then
-    _chezmoi_remote_version=$(cat "$CHEZMOI_REMOTE_VERSION_FILE" 2>/dev/null)
-    if _chezmoi_is_version "$_chezmoi_remote_version" && _chezmoi_version_newer "$_chezmoi_remote_version" "$CHEZMOI_VERSION"; then
+    _chezmoi_read_line "$CHEZMOI_REMOTE_VERSION_FILE"
+    _chezmoi_remote_version="$_FIRST_LINE"
+    if [ "$_chezmoi_remote_version" != "$CHEZMOI_VERSION" ] && _chezmoi_is_version "$_chezmoi_remote_version" && _chezmoi_version_newer "$_chezmoi_remote_version" "$CHEZMOI_VERSION"; then
         if [ -n "$ZSH_VERSION" ]; then
             _CHEZMOI_PROMPT_NOTICE="${_CHEZMOI_PROMPT_NOTICE:+$_CHEZMOI_PROMPT_NOTICE }%F{179}⬆ v${_chezmoi_remote_version} dispo (chezmoi update)%f"
         else

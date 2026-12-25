@@ -5,7 +5,12 @@ export LS_COLORS="di=38;5;110:ln=38;5;179:ex=38;5;108:*.md=38;5;244"
 export GREP_COLORS="mt=38;5;179:fn=38;5;110:ln=38;5;244"
 
 ## --- ls / grep / diff colorés, avec détection GNU vs BSD ---
-if ls --color=auto . >/dev/null 2>&1; then
+## GNU sur Linux "gnu" d'office : pas de programme à lancer pour le savoir à chaque ouverture.
+_chezmoi_gnu_color() {
+    case "$OSTYPE" in linux-gnu*) return 0 ;; esac
+    "$@" >/dev/null 2>&1
+}
+if _chezmoi_gnu_color ls --color=auto .; then
     alias ls='ls --color=auto'
 else
     alias ls='ls -G'
@@ -13,11 +18,12 @@ fi
 alias ll='ls -lh'
 alias la='ls -lAh'
 
-if grep --color=auto . <<<"" >/dev/null 2>&1; then
+## Recherche dans ce fichier même : le motif y est, donc un échec ne peut venir que de l'option.
+if _chezmoi_gnu_color grep --color=auto LS_COLORS "$CHEZMOI_DIR/colors.sh"; then
     alias grep='grep --color=auto'
 fi
 
-if diff --color=auto <(:) <(:) >/dev/null 2>&1; then
+if diff --color=auto /dev/null /dev/null >/dev/null 2>&1; then
     alias diff='diff --color=auto'
 fi
 

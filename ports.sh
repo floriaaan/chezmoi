@@ -11,7 +11,7 @@ _PORTS_RESET='\033[0m'
 ## Séparés du "collecteur" pour rester testables sans ss/netstat installés (cf. test/test_ports.sh).
 
 _ports_parse_ss() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     awk '
     {
         proto = $1
@@ -31,7 +31,7 @@ _ports_parse_ss() {
 }
 
 _ports_parse_netstat() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     awk '
     {
         proto = $1
@@ -52,7 +52,7 @@ _ports_parse_netstat() {
 ## --- Récupération brute (proto\tport\tprocess\tpid), non triée, non dédupliquée ---
 ## Séparée de _ports_collect pour rester testable (mockable) sans ss/netstat réels.
 _ports_fetch_raw() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     if command -v ss >/dev/null 2>&1; then
         ss -tulpnH 2>/dev/null | _ports_parse_ss
     elif command -v netstat >/dev/null 2>&1; then
@@ -65,7 +65,7 @@ _ports_fetch_raw() {
 
 ## --- Collecte : brute + dédupliquée (proto/port/pid identiques) + triée par port croissant ---
 _ports_collect() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local raw
     raw=$(_ports_fetch_raw)
     local rc=$?
@@ -75,7 +75,7 @@ _ports_collect() {
 }
 
 ports() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local filter="$1" rows rc
     rows=$(_ports_collect)
     rc=$?
@@ -112,7 +112,7 @@ ports() {
 }
 
 _ports_confirm() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local msg="$1" answer
     printf "%b" "${_PORTS_INFO}${msg}${_PORTS_RESET} [y/N] "
     read -r answer
@@ -120,7 +120,7 @@ _ports_confirm() {
 }
 
 kport() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local port="$1" force=0
     [ "$2" = "--force" ] && force=1
 

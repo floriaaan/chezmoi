@@ -12,7 +12,7 @@ _NET_RESET='\033[0m'
 _NET_MYIP_PROVIDERS="https://icanhazip.com https://ifconfig.me https://api.ipify.org"
 
 myip() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     command -v curl >/dev/null 2>&1 || { printf "%b\n" "${_NET_ERR}myip: curl indisponible${_NET_RESET}" >&2; return 1; }
     local url ip
     for url in $_NET_MYIP_PROVIDERS; do
@@ -26,7 +26,7 @@ myip() {
 ## IP locale (celle utilisée pour sortir vers l'extérieur, pas 127.0.0.1) : "ip route" (Linux) en
 ## premier, repli sur "ifconfig"/"ipconfig" pour rester utilisable sur macOS/BSD/WSL/Windows-natif.
 localip() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local ip
     if command -v ip >/dev/null 2>&1; then
         ip=$(ip route get 1.1.1.1 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}')
@@ -47,7 +47,7 @@ localip() {
 ## wttr.in : "?format=3" = une ligne compacte ("Paris: ☀️ +22°C"). Sans argument, wttr.in
 ## géolocalise par IP source côté serveur.
 weather() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     command -v curl >/dev/null 2>&1 || { printf "%b\n" "${_NET_ERR}weather: curl indisponible${_NET_RESET}" >&2; return 1; }
     local location="$1" out
     out=$(curl -fsSL --max-time 5 "https://wttr.in/${location}?format=3" 2>/dev/null)

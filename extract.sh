@@ -10,7 +10,7 @@ _EXTRACT_RESET='\033[0m'
 _EXTRACT_FORMATS_LIST=".tar.gz .tgz .tar.bz2 .tbz2 .tar.xz .txz .tar.zst .tar .gz .bz2 .xz .zip .7z .rar"
 
 _extract_confirm() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local msg="$1" answer
     printf "%b" "${_EXTRACT_INFO}${msg} [Y/n]${_EXTRACT_RESET} "
     read -r answer
@@ -66,7 +66,7 @@ _extract_list_roots() {
 ## Protection anti-tarbomb : si l'archive a >1 entrée racine, propose un dossier dédié.
 ## Positionne _EXTRACT_TARGET_DIR (".": pas de proposition/refusée, sinon le dossier créé).
 _extract_check_tarbomb() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local archive="$1" roots count suggested
     _EXTRACT_TARGET_DIR="."
     case "$archive" in
@@ -111,7 +111,7 @@ _extract_run() {
 }
 
 extract() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local archive="$1" dest="$2"
 
     if [ -z "$archive" ]; then
@@ -161,7 +161,7 @@ extract() {
 }
 
 compress() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     local dest="$1"
     if [ -z "$dest" ] || [ $# -lt 2 ]; then
         printf "%b\n" "${_EXTRACT_ERR}compress: usage: compress <dest.tar.gz|...> <fichiers...>${_EXTRACT_RESET}" >&2
