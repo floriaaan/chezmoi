@@ -290,3 +290,94 @@ test_ssh_cache_disabled_with_zero_ttl() {
         assert_eq "" "$out" "_SSH_CHEZMOI_CACHE_TTL=0 désactive le cache (ni lecture ni écriture utiles)"
     )
 }
+
+test_ssh_parse_grouped_options() {
+    local args
+    for args in "-vp 2222 h" "-p2222 h" "-Ai cle h" "-o ServerAliveInterval=5 h" "-4 h" "-A -- h" "h -p 22" "-L 80:a:80 h" "-oRemoteCommand=none h"; do
+        # shellcheck disable=SC2086  # découpage voulu
+        assert_success "ssh $args -> injection" -- eval "_ssh_parse $args && [ \"\$_SSH_DEST\" = h ]"
+    done
+    for args in "-fN h" "-NL 80:a:80 h" "-vN h" "-O exit h" "-W a:22 h" "-s h sftp" "-Q cipher" "-o RemoteCommand=ls h" "-oremotecommand=ls h" "-o SessionType=none h" "-o RequestTTY=no h" "-p 22 h ls"; do
+        assert_failure "ssh $args -> pas d'injection" -- eval "_ssh_parse $args"
+    done
+}
+
+## Exécute la charge comme le ferait un serveur, dans un ~ jetable contenant les réglages du compte.
+_ssh_serveur() {
+    local shell_distant="$1" rc="$2" b64
+    HOME_SERVEUR=$(mktemp -d)
+    printf '%s\n' "alias maison='echo maison'" "alias grep='grep --couleur-serveur'" 'export VU=oui' > "$HOME_SERVEUR/$rc"
+    _SSH_CHEZMOI_SHELL="$shell_distant"
+    b64=$(_ssh_build_payload | base64 | tr -d '\n')
+    printf '%s\n' 'alias maison' 'alias ga' 'echo "vu=$VU"' 'echo "zdotdir=[$ZDOTDIR]"' 'typeset -f gtag | command grep -c couleur-serveur' \
+        | HOME="$HOME_SERVEUR" TMPDIR="$HOME_SERVEUR" sh -c "$(_ssh_remote_command "$shell_distant" "$b64")" 2>&1
+}
+
+test_ssh_remote_keeps_server_settings() {
+    local s rc out
+    for s in bash zsh; do
+        command -v "$s" >/dev/null 2>&1 || continue
+        rc=".${s}rc"
+        (
+            out=$(_ssh_serveur "$s" "$rc")
+            assert_match "echo maison" "$out" "$s distant: alias du serveur conservés"
+            assert_match "git add" "$out" "$s distant: alias chezmoi présents"
+            assert_match "vu=oui" "$out" "$s distant: ~/$rc chargé"
+            assert_match "(^|[^0-9])0([^0-9]|$)" "$(printf '%s\n' "$out" | tail -n 3)" "$s distant: un alias grep du serveur n'entre pas dans nos fonctions"
+        )
+        (
+            CHEZMOI_SSH_NO_BASHRC=1
+            out=$(_ssh_serveur "$s" "$rc")
+            assert_not_match "vu=oui" "$out" "$s distant, CHEZMOI_SSH_NO_BASHRC=1: ~/$rc non chargé"
+            assert_match "git add" "$out" "$s distant, CHEZMOI_SSH_NO_BASHRC=1: alias chezmoi présents"
+        )
+    done
+}
+
+test_ssh_zsh_remote_leaves_no_file() {
+    command -v zsh >/dev/null 2>&1 || return 0
+    (
+        _ssh_serveur zsh .zshrc >/dev/null
+        assert_eq "" "$(find "$HOME_SERVEUR" -mindepth 1 -maxdepth 1 -name 'tmp.*')" "zsh distant: dossier temporaire retiré"
+    )
+}
+
+test_ssh_payload_of_every_module_is_valid() {
+    local s
+    for s in bash zsh; do
+        command -v "$s" >/dev/null 2>&1 || continue
+        (
+            _SSH_CHEZMOI_SHELL="$s"
+            _SSH_CHEZMOI_MODULES="config history z git-aliases gtag ports extract docker net completion colors prompt"
+            local f
+            f=$(mktemp)
+            _ssh_build_payload > "$f"
+            assert_success "charge avec tous les modules: syntaxe $s valide" -- "$s" -n "$f"
+            assert_failure "charge avec tous les modules: commentaires retirés ($s)" -- grep -qE '^[[:space:]]*#' "$f"
+        )
+    done
+}
+
+test_ssh_module_loads_over_an_existing_ssh_alias() {
+    local s
+    for s in bash zsh; do
+        command -v "$s" >/dev/null 2>&1 || continue
+        assert_success "$s: un alias ssh déjà posé n'empêche pas le chargement" -- \
+            env HOME="$(mktemp -d)" "$s" -c "[ -n \"\$BASH_VERSION\" ] && shopt -s expand_aliases
+alias ssh='ssh -A'
+. '$_test_repo_dir/ssh.sh' 2>&1 && typeset -f ssh-chezmoi-test ssh >/dev/null"
+    done
+}
+
+test_ssh_unreachable_host_not_cached() {
+    (
+        local d
+        d=$(mktemp -d)
+        printf '#!/bin/sh\nexit 255\n' > "$d/ssh"
+        chmod +x "$d/ssh"
+        PATH="$d:$PATH"
+        _SSH_CHEZMOI_CACHE_FILE="$d/cache"
+        assert_failure "hôte injoignable: le diagnostic échoue" -- ssh-chezmoi-test hote
+        assert_eq "" "$(_ssh_cache_get hote)" "hôte injoignable: rien en cache"
+    )
+}
