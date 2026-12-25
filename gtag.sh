@@ -10,18 +10,48 @@ _GTAG_WARN='\033[38;5;208m'
 _GTAG_ERR='\033[38;5;196m'
 _GTAG_TREE_LIMIT=4   # nombre de tags affichés par environnement dans l'arbre (0 = illimité)
 
+## Entrée = oui. Une fin d'entrée (pas de clavier : script, CI, Ctrl-D) = non.
 _gtag_confirm() {
-    emulate -L bash 2>/dev/null
-    local msg="$1" answer
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
+    local msg="$1" answer=""
     printf "%b" "${_GTAG_INFO}${msg}${_GTAG_RESET} [Y/n] "
-    read -r answer
+    if ! read -r answer && [ -z "$answer" ]; then
+        echo
+        return 1
+    fi
     [[ -z "$answer" || "$answer" =~ ^[yY]$ ]]
 }
 
+## Une section de l'arbre : libellé, couleur, puis les tags du plus ancien au plus récent.
+_gtag_print_section() {
+    local label="$1" color="$2" prefix_char="$3" i=0 hidden=0 branch mark tag
+    shift 3
+    if [ "$_GTAG_TREE_LIMIT" -gt 0 ] && [ $# -gt "$_GTAG_TREE_LIMIT" ]; then
+        hidden=$(($# - _GTAG_TREE_LIMIT))
+        shift "$hidden"
+    fi
+
+    printf "%b\n" "${color}${prefix_char} ${label}${_GTAG_RESET}"
+    [ "$hidden" -gt 0 ] && printf "%b\n" "│   ${color}⋯ (${hidden} de plus)${_GTAG_RESET}"
+    for tag in "$@"; do
+        i=$((i + 1))
+        branch="├─"
+        mark=""
+        if [ "$i" -eq $# ]; then
+            branch="└─"
+            mark=" ${_GTAG_BOLD}(latest)${_GTAG_RESET}"
+        fi
+        printf "%b\n" "│   ${branch} ${tag}${mark}${_GTAG_RESET}"
+    done
+    [ $# -eq 0 ] && printf "%b\n" "│   └─ (aucun)"
+    return 0
+}
+
 _gtag_tree() {
-    emulate -L bash 2>/dev/null
-    local filter="$1"
-    local all_tags prod=() rc=() dev=()
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
+    local filter="$1" all_tags t
+    local -a l_prod l_rc l_dev
+    l_prod=(); l_rc=(); l_dev=()
     all_tags=$(git tag -l | sort -V)
 
     if [ -z "$all_tags" ]; then
@@ -31,58 +61,52 @@ _gtag_tree() {
 
     while IFS= read -r t; do
         if [[ "$t" =~ -dev$ ]]; then
-            dev+=("$t")
+            l_dev+=("$t")
         elif [[ "$t" =~ -rc\.[0-9]+$ ]]; then
-            rc+=("$t")
+            l_rc+=("$t")
         elif [[ "$t" =~ ^[a-zA-Z]*[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            prod+=("$t")
+            l_prod+=("$t")
         fi
     done <<< "$all_tags"
 
     printf "%b\n" "${_GTAG_BOLD}Tags${_GTAG_RESET}"
 
-    _gtag_print_section() {
-        emulate -L bash 2>/dev/null
-        local label="$1" color="$2" prefix_char="$3"; shift 3
-        local -a items=("$@")
-        local total=${#items[@]}
-        local hidden=0
+    case "$filter" in ""|prod)       _gtag_print_section "PROD" "$_GTAG_PROD" "├─" "${l_prod[@]}" ;; esac
+    case "$filter" in ""|rc|recette) _gtag_print_section "RECETTE (rc)" "$_GTAG_RC" "├─" "${l_rc[@]}" ;; esac
+    case "$filter" in ""|dev)        _gtag_print_section "DEV" "$_GTAG_DEV" "└─" "${l_dev[@]}" ;; esac
+    return 0
+}
 
-        if [ "$_GTAG_TREE_LIMIT" -gt 0 ] && [ "$total" -gt "$_GTAG_TREE_LIMIT" ]; then
-            hidden=$((total - _GTAG_TREE_LIMIT))
-            items=("${items[@]: -$_GTAG_TREE_LIMIT}")
-        fi
-
-        printf "%b\n" "${color}${prefix_char} ${label}${_GTAG_RESET}"
-        local n=${#items[@]}
-
-        if [ "$hidden" -gt 0 ]; then
-            printf "%b\n" "│   ${color}⋯ (${hidden} de plus)${_GTAG_RESET}"
-        fi
-
-        local i
-        for i in "${!items[@]}"; do
-            local branch="├─"; [ "$i" -eq $((n - 1)) ] && branch="└─"
-            local mark=""; [ "$i" -eq $((n - 1)) ] && [ "$n" -gt 0 ] && mark=" ${_GTAG_BOLD}(latest)${_GTAG_RESET}${color}"
-            printf "%b\n" "│   ${branch} ${items[$i]}${mark}${_GTAG_RESET}"
-        done
-        [ "$n" -eq 0 ] && printf "%b\n" "│   └─ (aucun)"
-    }
-
-    [ -z "$filter" ] || [ "$filter" = "prod" ] && \
-        _gtag_print_section "PROD" "$_GTAG_PROD" "├─" "${prod[@]}"
-
-    [ -z "$filter" ] || [ "$filter" = "rc" ] || [ "$filter" = "recette" ] && \
-        _gtag_print_section "RECETTE (rc)" "$_GTAG_RC" "├─" "${rc[@]}"
-
-    [ -z "$filter" ] || [ "$filter" = "dev" ] && \
-        _gtag_print_section "DEV" "$_GTAG_DEV" "└─" "${dev[@]}"
-
-    unset -f _gtag_print_section
+## Dernière version parmi les tags lus sur stdin : "majeur mineur patch tag" ("0 0 0 " si aucun).
+## $1 = préfixe exact ; sans préfixe, "v1.4.2" compte comme "1.4.2".
+## $2 = version de base : cherche alors le plus grand N des "<base>-rc.N" et n'affiche que lui.
+## awk compte en base 10, là où $((08)) est une erreur du shell.
+_gtag_latest() {
+    awk -v p="$1" -v base="$2" '
+        index($0, p) != 1 { next }
+        {
+            v = substr($0, length(p) + 1)
+            if (p == "") sub(/^v/, "", v)
+        }
+        base != "" {
+            if (index(v, base "-rc.") != 1) next
+            v = substr(v, length(base) + 5)
+            if (v ~ /^[0-9]+$/ && v + 0 > n) n = v + 0
+            next
+        }
+        v ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ {
+            split(v, a, ".")
+            a[1] += 0; a[2] += 0; a[3] += 0
+            if (tag == "" || a[1] > x || (a[1] == x && (a[2] > y || (a[2] == y && a[3] >= z)))) {
+                x = a[1]; y = a[2]; z = a[3]; tag = $0
+            }
+        }
+        END { if (base != "") printf "%d\n", n; else printf "%d %d %d %s\n", x, y, z, tag }
+    '
 }
 
 gtag() {
-    emulate -L bash 2>/dev/null
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
     if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         printf "%b\n" "${_GTAG_ERR}gtag: pas un dépôt git${_GTAG_RESET}" >&2
         return 1
@@ -98,11 +122,17 @@ gtag() {
         return 0
     fi
 
-    local bump="" prefix="" force=0 rc=0 dev=0 dry_run=0
+    local arg bump="" prefix="" force=0 rc=0 dev=0 dry_run=0
 
     for arg in "$@"; do
         case "$arg" in
-            major|minor|patch) bump="$arg" ;;
+            major|minor|patch)
+                if [ -n "$bump" ] && [ "$bump" != "$arg" ]; then
+                    printf "%b\n" "${_GTAG_ERR}gtag: '$bump' et '$arg' demandés ensemble, choisis l'un des deux${_GTAG_RESET}" >&2
+                    return 1
+                fi
+                bump="$arg"
+                ;;
             --force)           force=1 ;;
             --prefix=*)        prefix="${arg#--prefix=}" ;;
             --rc)               rc=1 ;;
@@ -121,19 +151,24 @@ gtag() {
         return 1
     fi
 
+    if [ "$rc" -eq 1 ] && [ "$dev" -eq 1 ]; then
+        printf "%b\n" "${_GTAG_ERR}gtag: --rc et --dev demandés ensemble, choisis l'un des deux${_GTAG_RESET}" >&2
+        return 1
+    fi
+
     [ "$dev" -eq 1 ] && force=1
 
-    local last_tag last_ver major_n minor_n patch_n
-    last_tag=$(git tag -l | grep -E "^${prefix}[0-9]+\.[0-9]+\.[0-9]+$" | sort -V | tail -n1)
-
-    if [ -z "$last_tag" ]; then
-        major_n=0; minor_n=0; patch_n=0
+    ## Tags connus = locaux + ceux d'origin, lus sans rien modifier en local : un collègue a pu en
+    ## pousser depuis le dernier fetch.
+    local tags distants="" major_n minor_n patch_n last_tag
+    tags=$(git tag -l)
+    if distants=$(git ls-remote --tags --refs origin 2>/dev/null </dev/null); then
+        distants=$(printf '%s\n' "$distants" | sed 's|^.*refs/tags/||')
+        tags="${tags}"$'\n'"${distants}"
     else
-        last_ver="${last_tag#$prefix}"
-        major_n=$(echo "$last_ver" | cut -d. -f1)
-        minor_n=$(echo "$last_ver" | cut -d. -f2)
-        patch_n=$(echo "$last_ver" | cut -d. -f3)
+        printf "%b\n" "${_GTAG_WARN}gtag: tags d'origin illisibles (hors ligne ?), numéro calculé d'après les seuls tags locaux${_GTAG_RESET}" >&2
     fi
+    read -r major_n minor_n patch_n last_tag <<< "$(printf '%s\n' "$tags" | _gtag_latest "$prefix" "")"
 
     case "$bump" in
         major) major_n=$((major_n + 1)); minor_n=0; patch_n=0 ;;
@@ -145,13 +180,7 @@ gtag() {
     local suffix="" seg_color="$_GTAG_PROD" env_label="PROD"
 
     if [ "$rc" -eq 1 ]; then
-        local last_rc rc_n
-        last_rc=$(git tag -l \
-            | grep -E "^${prefix}${base_ver}-rc\.[0-9]+$" \
-            | sed -E "s/^${prefix}${base_ver}-rc\.([0-9]+)\$/\1/" \
-            | sort -n | tail -n1)
-        [ -z "$last_rc" ] && rc_n=1 || rc_n=$((last_rc + 1))
-        suffix="-rc.${rc_n}"
+        suffix="-rc.$(($(printf '%s\n' "$tags" | _gtag_latest "$prefix" "$base_ver") + 1))"
         seg_color="$_GTAG_RC"
         env_label="RECETTE"
     fi
@@ -164,6 +193,11 @@ gtag() {
 
     local new_tag="${prefix}${base_ver}${suffix}"
 
+    if ! git check-ref-format "refs/tags/${new_tag}"; then
+        printf "%b\n" "${_GTAG_ERR}gtag: '${new_tag}' n'est pas un nom de tag valide${_GTAG_RESET}" >&2
+        return 1
+    fi
+
     if [ "$dry_run" -eq 1 ]; then
         printf "%b\n" "${_GTAG_INFO}[dry-run] gtag créerait '${new_tag}' (${env_label}) et le pousserait sur origin${_GTAG_RESET}"
         [ "$force" -eq 1 ] && printf "%b\n" "${_GTAG_INFO}[dry-run] supprimerait aussi le tag existant en local + origin (--force)${_GTAG_RESET}"
@@ -172,40 +206,62 @@ gtag() {
 
     ## Garde-fou de branche : --rc cible la recette, qui se tague depuis 'staging' ; sans --rc
     ## (prod ou --dev), c'est 'main'/'master' qui est attendu.
-    local current_branch
+    local current_branch alerte=""
     current_branch=$(git symbolic-ref --short HEAD 2>/dev/null)
-    if [ "$rc" -eq 1 ]; then
-        if [ -n "$current_branch" ] && [ "$current_branch" != "staging" ]; then
-            printf "%b\n" "${_GTAG_WARN}gtag: tu es sur la branche '${current_branch}' (pas staging)${_GTAG_RESET}"
-            if ! _gtag_confirm "Continuer quand même ?"; then
-                printf "%b\n" "${_GTAG_ERR}gtag: annulé${_GTAG_RESET}"
-                return 1
-            fi
-        fi
-    elif [ -n "$current_branch" ] && [[ ! "$current_branch" =~ ^(main|master)$ ]]; then
-        printf "%b\n" "${_GTAG_WARN}gtag: tu es sur la branche '${current_branch}' (pas main/master)${_GTAG_RESET}"
+    case "$rc:$current_branch" in
+        *:|1:staging|0:main|0:master) ;;
+        1:*) alerte="tu es sur la branche '${current_branch}' (pas staging)" ;;
+        0:staging)
+            alerte="tu es sur la branche 'staging' (pas main/master)"
+            [ "$dev" -eq 0 ] && alerte="Tag de PRODUCTION depuis 'staging' (pas main/master) : vouliez-vous --rc ?"
+            ;;
+        *) alerte="tu es sur la branche '${current_branch}' (pas main/master)" ;;
+    esac
+    if [ -n "$alerte" ]; then
+        printf "%b\n" "${_GTAG_WARN}gtag: ${alerte}${_GTAG_RESET}"
         if ! _gtag_confirm "Continuer quand même ?"; then
             printf "%b\n" "${_GTAG_ERR}gtag: annulé${_GTAG_RESET}"
             return 1
         fi
     fi
 
-    if [ "$force" -eq 1 ]; then
-        git tag -d "$new_tag" >/dev/null 2>&1
-    elif git rev-parse "$new_tag" >/dev/null 2>&1; then
+    local ancien existe=0
+    ancien=$(git rev-parse -q --verify "refs/tags/${new_tag}")
+    printf '%s\n' "$tags" | grep -qxF -- "$new_tag" && existe=1
+    if [ "$existe" -eq 1 ] && [ "$force" -eq 0 ]; then
         printf "%b\n" "${_GTAG_ERR}gtag: le tag '$new_tag' existe déjà (utilise --force pour le remplacer)${_GTAG_RESET}" >&2
         return 1
     fi
 
+    printf "%b\n" "${_GTAG_INFO}gtag: dernier : ${last_tag:-aucun} → nouveau : ${seg_color}${_GTAG_BOLD}${new_tag}${_GTAG_RESET}${_GTAG_INFO} (${env_label})${_GTAG_RESET}"
+    [ "$existe" -eq 1 ] && printf "%b\n" "${_GTAG_WARN}gtag: '${new_tag}' existe déjà et sera remplacé${_GTAG_RESET}"
     if ! _gtag_confirm "Créer et pousser le tag '${new_tag}' (${env_label}) sur origin ?"; then
         printf "%b\n" "${_GTAG_ERR}gtag: annulé${_GTAG_RESET}"
         return 1
     fi
 
-    [ "$force" -eq 1 ] && git push origin ":refs/tags/${new_tag}" >/dev/null 2>&1
+    ## Rien n'est supprimé avant cette ligne.
+    if [ "$force" -eq 1 ]; then
+        [ -n "$ancien" ] && git tag -d "$new_tag" >/dev/null 2>&1
+        git push origin ":refs/tags/${new_tag}" >/dev/null 2>&1
+    fi
 
-    git tag "$new_tag" || { printf "%b\n" "${_GTAG_ERR}gtag: échec création du tag${_GTAG_RESET}" >&2; return 1; }
-    git push origin "$new_tag" || { printf "%b\n" "${_GTAG_ERR}gtag: échec push du tag${_GTAG_RESET}" >&2; return 1; }
+    if ! git tag "$new_tag"; then
+        [ -n "$ancien" ] && git update-ref "refs/tags/${new_tag}" "$ancien"
+        printf "%b\n" "${_GTAG_ERR}gtag: échec création du tag${_GTAG_RESET}" >&2
+        return 1
+    fi
+    if ! git push origin "refs/tags/${new_tag}"; then
+        ## Sans ce retour arrière, le prochain calcul partirait d'un tag que personne d'autre ne voit.
+        if [ -n "$ancien" ]; then
+            git update-ref "refs/tags/${new_tag}" "$ancien"
+            printf "%b\n" "${_GTAG_ERR}gtag: échec push du tag, ancien tag local '${new_tag}' remis en place (vérifie origin : l'ancien a pu y être supprimé)${_GTAG_RESET}" >&2
+        else
+            git tag -d "$new_tag" >/dev/null 2>&1
+            printf "%b\n" "${_GTAG_ERR}gtag: échec push du tag, tag local '${new_tag}' retiré${_GTAG_RESET}" >&2
+        fi
+        return 1
+    fi
 
     printf "%b\n" "${seg_color}${_GTAG_BOLD}gtag: tag '${new_tag}' créé et poussé sur origin${_GTAG_RESET}"
 }
