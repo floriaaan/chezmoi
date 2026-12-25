@@ -230,6 +230,26 @@ cd $W/clone/docs/x/sous-dossier
 EOF
     assert_failure "prompt: le programme de surveillance (fsmonitor) désigné par le dépôt n'est pas lancé" -- test -e "$W/temoin"
 
+    ## Archive livrée avec son propre ".git", dont la configuration désigne des programmes (filtres).
+    _depot_test "$W/filtre"
+    echo un > "$W/filtre/f"
+    git -C "$W/filtre" add f
+    git -C "$W/filtre" commit -q -m f
+    echo '* filter=p' > "$W/filtre/.git/info/attributes"
+    git -C "$W/filtre" config filter.p.clean "$W/programme"
+    git -C "$W/filtre" config filter.p.process "$W/programme"
+    echo nu > "$W/filtre/f"   # même taille : git doit lire le contenu, donc passer par le filtre
+    tar -cf "$W/piege.tar" -C "$W" filtre
+    mkdir "$W/recu"
+    tar -xf "$W/piege.tar" -C "$W/recu"
+    rm -f "$W/temoin"
+    session <<'EOF' > "$W/vu" 2>&1
+cd $W/recu/filtre
+true
+true
+EOF
+    assert_failure "prompt: aucun programme lancé en entrant dans une archive piégée" -- test -e "$W/temoin"
+
     ## Durée : celle de la dernière commande, pas celle de la session ni de l'attente au clavier.
     echo 'prompt.segments=duration' >> "$H/.config/chezmoi/config"
     { echo 'sleep 3'; echo 'true'; echo 'true'; echo; echo 'true'; } > "$W/cmd"

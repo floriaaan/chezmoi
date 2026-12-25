@@ -460,3 +460,76 @@ test_prompt_battery_macos_discharging() {
         etat="charging"; assert_match "	Charging" "$(_battery_read_macos)" "batterie macOS: en charge"
     )
 }
+
+## Le dépôt courant désigne un programme via le filtre $1 (clés $2...) ; se rafraîchit, compte les lancements.
+_prompt_filtre_piege() {
+    local nom="$1" cle
+    shift
+    for cle in "$@"; do git config "filter.$nom.$cle" "$PWD/../programme"; done
+    git config "filter.$nom.required" true
+    echo "* filter=$nom" > .git/info/attributes
+    : > ../lancements
+    _git_refresh
+    wc -l < ../lancements | tr -d ' '
+}
+
+test_prompt_runs_no_filter_from_the_repo() {
+    local v2 cas nom
+    for v2 in 1 0; do
+        for cas in clean process "clean process"; do
+            for nom in p 'a b"c' "tab	bis" 'eg=al'; do
+                (
+                    _prompt_depot_decale
+                    _GIT_STATUS_V2=$v2
+                    printf '#!/bin/sh\necho x >> "%s"\ncat\n' "$PWD/../lancements" > ../programme
+                    chmod +x ../programme
+                    # shellcheck disable=SC2086  # liste de clés
+                    case "$cas" in
+                        "clean process") assert_eq 0 "$(_prompt_filtre_piege "$nom" clean process)" "filtre '$nom' (clean+process, v2=$v2): rien lancé" ;;
+                        *) assert_eq 0 "$(_prompt_filtre_piege "$nom" "$cas")" "filtre '$nom' ($cas, v2=$v2): rien lancé" ;;
+                    esac
+                    _git_refresh
+                    assert_eq "main 2 1" "$_git_branch $_git_ahead $_git_behind" "filtre '$nom': branche et flèches gardées"
+                    [ "$nom" = 'eg=al' ] || assert_eq 1 "$_git_dirty" "filtre '$nom': fichier modifié toujours signalé"
+                )
+            done
+        done
+    done
+}
+
+test_prompt_filters_old_git_and_included_file() {
+    (
+        _prompt_depot_decale
+        printf '#!/bin/sh\necho x >> "%s"\ncat\n' "$PWD/../lancements" > ../programme
+        chmod +x ../programme
+        printf '[filter "inclus"]\n\tclean = %s\n' "$PWD/../programme" > .git/autre
+        git config include.path autre
+        echo '* filter=inclus' > .git/info/attributes
+        : > ../lancements
+        _git_refresh
+        assert_eq 0 "$(wc -l < ../lancements | tr -d ' ')" "filtre d'un fichier inclus: rien lancé"
+        ## Faux git ancien : sans --show-scope (< 2.26), puis sans --name-only non plus (< 2.6).
+        local vrai option
+        vrai=$(command -v git)
+        mkdir ../bin
+        for option in --show-scope '--show-scope|--name-only'; do
+            printf '#!/bin/sh\nfor a; do case "$a" in %s) exit 129 ;; esac; done\nexec "%s" "$@"\n' "$option" "$vrai" > ../bin/git
+            chmod +x ../bin/git
+            PATH="$PWD/../bin:$PATH" _git_refresh
+            assert_eq "0 main" "$(wc -l < ../lancements | tr -d ' ') $_git_branch" "vieux git sans $option: rien lancé, branche affichée"
+        done
+    )
+}
+
+test_prompt_user_filter_still_used() {
+    (
+        _prompt_depot_decale
+        ## Comme git-lfs : filtre de ~/.gitconfig, contenu enregistré différent du fichier.
+        git config --file "$GIT_CONFIG_GLOBAL" filter.moi.clean "tr a-z A-Z"
+        echo 'f filter=moi' > .git/info/attributes
+        git add f; git commit -qm filtre
+        touch -t 200001010000 f
+        _git_refresh
+        assert_eq "" "$_git_dirty" "filtre de l'utilisateur: toujours appliqué, pas de faux « modifié »"
+    )
+}

@@ -22,7 +22,7 @@ Ce que chaque modification doit respecter. Outil interne d'équipe, utilisé sur
 ## Sécurité
 
 - Un texte venu d'ailleurs (dossier, branche, contexte docker, réponse réseau) n'est jamais recopié dans `PS1`/`PROMPT` : il est rangé dans une variable `_PV_*` par `_prompt_clean`, et le prompt n'en contient que la référence. Voir l'en-tête de cette section dans `prompt.sh`.
-- Les appels git du prompt passent par `_prompt_git` : surveillance de fichiers, hooks et téléchargements désactivés, index jamais verrouillé.
+- Les appels git du prompt passent par `_prompt_git` : surveillance de fichiers, hooks, filtres définis par le dépôt et téléchargements désactivés, index jamais verrouillé.
 - Ni secret ni nom réel (client, projet, machine) dans le dépôt : il est public.
 - Fichiers personnels créés en lecture par leur seul propriétaire (600).
 - CI : actions figées par empreinte, jeton en lecture seule.

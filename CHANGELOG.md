@@ -11,6 +11,7 @@ Ce que vous verrez changer :
 - fix: `appssh` — sous macOS (bash 3.2), arrêter un double tunnel (`appssh a b -r db`) ferme bien les deux ; ils restaient ouverts
 - fix: `ssh` — prompt et alias arrivent aussi sur un serveur équipé de bash 3.2
 - fix: `extract` — demande avant de remplacer un fichier existant ; sans réponse possible, n'extrait rien
+- fix: `compress` — demande avant de remplacer une archive existante, ou de la compléter (`.zip`, `.7z`, `.rar`) ; sans réponse possible, n'y touche pas
 - fix: `ports`/`kport` — fonctionnent sur macOS (`lsof`) ; erreur explicite si aucun outil n'est utilisable
 - fix: `dprune` — docker demande confirmation (`dprune -f` pour s'en passer)
 - fix: `chezmoi config set prompt.theme` — un thème inconnu est refusé au lieu d'être enregistré
@@ -28,6 +29,7 @@ Sous le capot :
 - fix: `z` — plus de liste perdue avec plusieurs terminaux ouverts ; `~/.zdirs` lisible par son seul propriétaire
 - fix: chargement — fonctionne même si `cd` affiche quelque chose (hook `chpwd`, `CDPATH`...)
 - fix: `config`/`z` — rien n'est perdu si l'écriture échoue ; `set -o noclobber` et fichiers en lien symbolique pris en compte
+- fix: prompt — entrer dans un dossier ne lance aucun programme désigné par la configuration git de ce dossier
 - fix: prompt — git interrogé sans verrouiller l'index : ne gêne plus un `git add` lancé ailleurs
 - fix: `config` — une variable posée avant le chargement (`CHEZMOI_PROMPT_THEME`...) est gardée si la clé n'est pas enregistrée
 - fix: un `PROMPT_COMMAND` finissant par `;` ne provoque plus d'erreur à chaque prompt

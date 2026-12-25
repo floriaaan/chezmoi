@@ -133,6 +133,7 @@ _git_dirty=""
 _git_ahead=""
 _git_behind=""
 _GIT_STATUS_V2=1
+_PROMPT_GIT_SAFE=()
 
 ## Le prompt lance git tout seul, dès l'entrée dans un dossier : fsmonitor et hooks du dépôt sont
 ## neutralisés pour ces appels-là uniquement.
@@ -141,7 +142,35 @@ _GIT_STATUS_V2=1
 ## GIT_ALLOW_PROTOCOL=none : jamais de téléchargement (clone partiel), ni du programme qu'il désigne.
 _prompt_git() {
     GIT_OPTIONAL_LOCKS=0 GIT_ALLOW_PROTOCOL=none command git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c safe.bareRepository=explicit \
-        "$@" 2>/dev/null
+        ${_PROMPT_GIT_SAFE[@]+"${_PROMPT_GIT_SAFE[@]}"} "$@" 2>/dev/null
+}
+
+## Filtres définis par le dépôt lui-même (.git/config, fichiers inclus) : "git status" lancerait leur
+## programme, or une archive peut livrer un ".git" piégé. Pose _PROMPT_GIT_SAFE, qui les vide pour les
+## appels du prompt ; ceux de l'utilisateur (~/.gitconfig, ex : git-lfs) restent actifs. Faux si on ne
+## sait pas les désigner sûrement : nom contenant "=" (illisible pour "git -c"), ou git < 2.6.
+_prompt_git_filters() {
+    local liste ligne rc=0 motif='^filter\..*\.(clean|process|required)$' portee=1
+    _PROMPT_GIT_SAFE=()
+    liste=$(_prompt_git config --show-scope --name-only --get-regexp "$motif") || rc=$?
+    if [ "$rc" -gt 1 ]; then
+        ## git < 2.26 ne dit pas d'où vient un réglage : tous les filtres sont vidés.
+        portee=0
+        _prompt_git config --get-regexp "$motif" >/dev/null || return 0
+        liste=$(_prompt_git config --name-only --get-regexp "$motif") || return 1
+    fi
+    [ -n "$liste" ] || return 0
+    while IFS= read -r ligne; do
+        if [ "$portee" = 1 ]; then
+            case "$ligne" in system$'\t'*|global$'\t'*|command$'\t'*) continue ;; esac
+            ligne="${ligne#*$'\t'}"
+        fi
+        case "$ligne" in
+            *=*)        return 1 ;;
+            *.required) _PROMPT_GIT_SAFE+=(-c "$ligne=false") ;;
+            *)          _PROMPT_GIT_SAFE+=(-c "$ligne=") ;;
+        esac
+    done <<< "$liste"
 }
 
 ## Vrai si le dossier courant appartient à un dépôt ordinaire (un ".git" dans un parent). Faux hors
@@ -167,6 +196,13 @@ _git_refresh() {
     _git_branch=""; _git_dirty=""; _git_ahead=""; _git_behind=""; _PV_GIT=""
     _prompt_in_git_repo || return 0
     local out rest rc=0
+    if ! _prompt_git_filters; then
+        ## Branche seule : chercher les fichiers modifiés pourrait lancer un programme du dépôt.
+        _git_refresh_legacy sans_modifs
+        _prompt_clean "$_git_branch"
+        _PV_GIT="$_PROMPT_CLEAN"
+        return 0
+    fi
     if [ "$_GIT_STATUS_V2" = 1 ]; then
         out=$(_prompt_git -c status.aheadBehind=true status --porcelain=v2 --branch -uno --ignore-submodules=all) || rc=$?
         ## 129 = option inconnue : git < 2.11 (vieux serveurs), inutile de réessayer à chaque prompt.
@@ -203,7 +239,7 @@ _git_refresh_legacy() {
     local counts
     _git_branch=$(_prompt_git symbolic-ref --short HEAD || _prompt_git rev-parse --short HEAD)
     [ -n "$_git_branch" ] || return 0
-    _prompt_git diff --quiet --ignore-submodules HEAD || _git_dirty="1"
+    [ "$1" = sans_modifs ] || _prompt_git diff --quiet --no-ext-diff --no-textconv --ignore-submodules HEAD || _git_dirty="1"
     counts=$(_prompt_git rev-list --left-right --count '@{upstream}...HEAD')
     if [ -n "$counts" ]; then
         _git_behind="${counts%%[!0-9]*}"
