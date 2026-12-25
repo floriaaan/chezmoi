@@ -10,14 +10,21 @@ _z_last=""      # dossier du prompt précédent
 _z_visits=0     # prompts affichés dans ce dossier, pas encore enregistrés
 _z_purged=0     # dossiers supprimés déjà purgés dans cette session ?
 
-## Appelée à chaque prompt : compte en mémoire, n'écrit qu'au changement de dossier.
+## Appelée à chaque prompt : compte en mémoire, n'écrit qu'au changement de dossier, à la fermeture
+## du terminal, et toutes les 10 visites (terminal tué, ou trap EXIT déjà pris).
 _z_add() {
     if [ "$PWD" = "$_z_last" ]; then
         _z_visits=$((_z_visits + 1))
+        [ "$_z_visits" -ge 10 ] && _z_flush
         return 0
     fi
     _z_write "$_z_last" "$_z_visits" "$PWD"
     _z_last="$PWD"
+    _z_visits=0
+}
+
+_z_flush() {
+    [ "$_z_visits" -gt 0 ] && _z_write "$_z_last" "$_z_visits" ""
     _z_visits=0
 }
 
@@ -38,10 +45,17 @@ _z_known() {
 
 ## $1/$2 : dossier quitté et visites à lui ajouter ; $3 : dossier où l'on arrive (+1).
 ## Écrit dans un fichier voisin puis le renomme : un autre terminal lit toujours une liste complète,
-## et un disque plein laisse l'ancienne intacte.
+## et un disque plein laisse l'ancienne intacte. Si ~/.zdirs est un lien (dotfiles), c'est sa cible
+## qui est remplacée. ">|" : fonctionne aussi avec "set -o noclobber".
 _z_write() {
     local tmp
-    tmp=$(mktemp "$_Z_DATA.XXXXXX" 2>/dev/null) || return 0
+    local cible="$_Z_DATA" lien n=0
+    while [ -L "$cible" ] && [ "$n" -lt 10 ]; do
+        lien=$(readlink "$cible")
+        case "$lien" in /*) cible="$lien" ;; *) cible="${cible%/*}/$lien" ;; esac
+        n=$((n + 1))
+    done
+    tmp=$(mktemp "$cible.XXXXXX" 2>/dev/null) || return 0
     if _z_known | _Z_LEFT="$1" _Z_NEW="$3" awk -F'|' -v visits="$2" -v now="$(date +%s)" -v max=500 '
         function add(dir, n) {
             ## "|" et saut de ligne sont les séparateurs du fichier.
@@ -69,13 +83,9 @@ _z_write() {
             for (i = 1; i <= count; i++)
                 if (!(i in dropped)) print order[i] "|" rank[order[i]] "|" seen[order[i]]
         }
-    ' > "$tmp"; then
+    ' >| "$tmp"; then
         _z_purged=1
-        if [ -L "$_Z_DATA" ]; then
-            cat "$tmp" > "$_Z_DATA"   # garde un éventuel lien symbolique (dotfiles)
-        else
-            mv -f "$tmp" "$_Z_DATA" && return 0
-        fi
+        mv -f "$tmp" "$cible" && return 0
     fi
     rm -f "$tmp"
     return 0
@@ -152,6 +162,7 @@ complete -F _z_complete z
 if [ -n "$ZSH_VERSION" ]; then
     autoload -Uz add-zsh-hook
     add-zsh-hook precmd _z_add
+    add-zsh-hook zshexit _z_flush
 else
     ## Un ";" final déjà présent donnerait ";;" : erreur de syntaxe à chaque prompt.
     PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"
@@ -159,4 +170,6 @@ else
         *";_z_add;"*) ;;
         *) PROMPT_COMMAND="_z_add${PROMPT_COMMAND:+;}${PROMPT_COMMAND}" ;;
     esac
+    ## Un trap EXIT déjà posé par l'utilisateur est laissé en place.
+    case "$-" in *i*) [ -n "$(trap -p EXIT)" ] || trap _z_flush EXIT ;; esac
 fi

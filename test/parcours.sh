@@ -136,7 +136,7 @@ EOF
         ( W2="$W"; session < "$W2/cmd$k" ) &
     done
     wait
-    assert_eq 200 "$(grep -c "^$W/connus/d[0-9]*|[0-9]*|[0-9]*$" "$H/.zdirs")" "z: 4 terminaux simultanés, aucun dossier perdu"
+    assert_eq 200 "$(grep -c "^$W/connus/d[0-9]*|[0-9]*|[0-9]*$" "$H/.zdirs")" "z: 4 terminaux simultanés, aucun dossier déjà connu perdu"
 
     ## Un nom de dossier n'est jamais du code, y compris à la complétion.
     # shellcheck disable=SC2016  # le $(...) littéral est justement le nom piégé
@@ -228,7 +228,7 @@ EOF
 cd $W/surveille
 cd $W/clone/docs/x/sous-dossier
 EOF
-    assert_failure "prompt: aucun programme désigné par le dépôt n'est lancé" -- test -e "$W/temoin"
+    assert_failure "prompt: le programme de surveillance (fsmonitor) désigné par le dépôt n'est pas lancé" -- test -e "$W/temoin"
 
     ## Durée : celle de la dernière commande, pas celle de la session ni de l'attente au clavier.
     echo 'prompt.segments=duration' >> "$H/.config/chezmoi/config"

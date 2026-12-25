@@ -104,3 +104,27 @@ test_z_jump_prefers_best_score_and_accepts_literal_names() {
         assert_failure "z: motif inconnu -> échec" -- z introuvable
     )
 }
+
+test_z_visits_saved_when_terminal_closes() {
+    local s h
+    for s in bash zsh; do
+        command -v "$s" >/dev/null 2>&1 || continue
+        h=$(mktemp -d)
+        mkdir "$h/projet"
+        printf '%s\n' "export CHEZMOI_NO_UPDATE_CHECK=1 CHEZMOI_NO_ZSH_PLUGINS=1" "source '$_test_repo_dir/chezmoi.sh'" | tee "$h/.bashrc" > "$h/.zshrc"
+        printf '%s\n' "cd $h/projet" true true true true | HOME="$h" ZDOTDIR="$h" "$s" -i >/dev/null 2>&1
+        assert_eq 5 "$(grep '/projet|' "$h/.zdirs" | cut -d'|' -f2)" "$s: visites du dernier dossier enregistrées à la fermeture"
+    done
+}
+
+test_z_noclobber() {
+    (
+        local d
+        d=$(mktemp -d)
+        _Z_DATA="$d/zdirs"
+        : > "$_Z_DATA"
+        set -o noclobber
+        _z_write "" 0 "$d"
+        assert_match "$d" "$(cat "$_Z_DATA")" "z enregistre aussi avec 'set -o noclobber'"
+    )
+}
