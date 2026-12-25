@@ -32,7 +32,7 @@ Sous le capot :
 - fix: `config` — une variable posée avant le chargement (`CHEZMOI_PROMPT_THEME`...) est gardée si la clé n'est pas enregistrée
 - fix: un `PROMPT_COMMAND` finissant par `;` ne provoque plus d'erreur à chaque prompt
 - refactor: `prompt.sh`/`prompt.zsh` — les textes venus de l'extérieur sont référencés, plus recopiés ; un seul appel à git
-- perf: ouverture 47 → 37 ms (zsh) et 45 → 22 ms (bash), retour du prompt 16 → 4 ms (zsh) et 43 → 10 ms (bash), préparation ssh 25 → 13 ms (machine de test Linux)
+- perf: ouverture 47 → 34 ms (zsh) et 45 → 24 ms (bash), retour du prompt 16 → 5 ms (zsh) et 43 → 12 ms (bash), préparation ssh 25 → 14 ms (machine de test Linux)
 - test: parcours essentiels en sessions réelles (`test/parcours.sh`), CI sur Linux et macOS ; règles du projet dans `STANDARDS.md`
 
 ## 1.11.0
