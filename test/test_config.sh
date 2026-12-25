@@ -328,3 +328,54 @@ test_config_set_unknown_theme_refused() {
         assert_success "liste libre toujours acceptée" -- _chezmoi_config_set prompt.segments "time dir"
     )
 }
+
+## Fichier de réglages jetable à deux clés.
+_config_jetable() {
+    CHEZMOI_CONFIG_DIR=$(mktemp -d)
+    CHEZMOI_CONFIG_FILE="$CHEZMOI_CONFIG_DIR/config"
+    printf 'prompt.theme=minimal\nmodules.disabled=docker\n' > "$CHEZMOI_CONFIG_FILE"
+}
+
+test_config_write_failure_keeps_settings() {
+    (
+        _config_jetable
+        ## Équivalent d'un disque plein : l'écriture du fichier voisin échoue.
+        awk() { return 2; }
+        local out
+        out=$(_chezmoi_config_set prompt.theme agnoster 2>&1)
+        assert_match "réglages inchangés" "$out" "écriture impossible: signalée"
+        _chezmoi_config_unset prompt.theme >/dev/null 2>&1
+        assert_eq "prompt.theme=minimal modules.disabled=docker" "$(tr '\n' ' ' < "$CHEZMOI_CONFIG_FILE" | sed 's/ $//')" "écriture impossible: réglages intacts"
+        assert_eq 1 "$(find "$CHEZMOI_CONFIG_DIR" -type f | wc -l | tr -d ' ')" "écriture impossible: pas de fichier temporaire oublié"
+    )
+}
+
+test_config_noclobber_and_symlink() {
+    (
+        _config_jetable
+        mv "$CHEZMOI_CONFIG_FILE" "$CHEZMOI_CONFIG_DIR/dotfiles"
+        ln -s dotfiles "$CHEZMOI_CONFIG_FILE"
+        set -o noclobber
+        _chezmoi_config_set prompt.theme agnoster >/dev/null
+        _chezmoi_config_unset prompt.theme >/dev/null
+        assert_eq "modules.disabled=docker" "$(cat "$CHEZMOI_CONFIG_DIR/dotfiles")" "noclobber + lien: les autres réglages restent"
+        assert_success "le lien symbolique est conservé" -- test -L "$CHEZMOI_CONFIG_FILE"
+    )
+}
+
+test_config_reload_after_key_removed() {
+    (
+        _config_jetable
+        _chezmoi_config_load_all keep
+        : > "$CHEZMOI_CONFIG_FILE"
+        _chezmoi_config_load_all keep
+        assert_eq default "$CHEZMOI_PROMPT_THEME" "clé retirée du fichier puis reload: retour au défaut"
+    )
+}
+
+test_config_two_themes_refused() {
+    (
+        _config_jetable
+        assert_failure "deux thèmes à la fois refusés" -- _chezmoi_config_set prompt.theme "agnoster floriaaan"
+    )
+}

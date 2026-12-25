@@ -100,8 +100,9 @@ _chezmoi_config_get() {
 }
 
 ## Répercute la valeur d'une clé connue sur la variable d'environnement lue par le module concerné.
-## $2 = "keep" : si la clé n'est pas dans le fichier, garde la variable déjà posée (ex :
-## CHEZMOI_PROMPT_THEME défini dans le ~/.zshrc avant de sourcer le barrel).
+## $2 = "keep" : si la clé n'est pas dans le fichier, garde la variable posée par l'utilisateur (ex :
+## CHEZMOI_PROMPT_THEME défini dans le ~/.zshrc avant de sourcer le barrel). _CONFIG_FROM_* retient
+## la valeur venue du fichier : au "chezmoi reload", elle ne doit pas passer pour un tel choix.
 _chezmoi_config_apply() {
     local key="$1" val
     _chezmoi_config_read "$key"
@@ -109,17 +110,17 @@ _chezmoi_config_apply() {
     if [ -z "$val" ]; then
         if [ "$2" = "keep" ]; then
             case "$key" in
-                prompt.theme)    val="$CHEZMOI_PROMPT_THEME" ;;
-                prompt.segments) val="$CHEZMOI_PROMPT_SEGMENTS" ;;
-                ssh.modules)     val="$_SSH_CHEZMOI_MODULES" ;;
+                prompt.theme)    [ "$CHEZMOI_PROMPT_THEME" = "$_CONFIG_FROM_THEME" ] || val="$CHEZMOI_PROMPT_THEME" ;;
+                prompt.segments) [ "$CHEZMOI_PROMPT_SEGMENTS" = "$_CONFIG_FROM_SEGMENTS" ] || val="$CHEZMOI_PROMPT_SEGMENTS" ;;
+                ssh.modules)     [ "$_SSH_CHEZMOI_MODULES" = "$_CONFIG_FROM_SSH" ] || val="$_SSH_CHEZMOI_MODULES" ;;
             esac
         fi
         [ -n "$val" ] || val="$(_chezmoi_config_default "$key")"
     fi
     case "$key" in
-        prompt.theme)    CHEZMOI_PROMPT_THEME="$val" ;;
-        prompt.segments) CHEZMOI_PROMPT_SEGMENTS="$val" ;;
-        ssh.modules)     _SSH_CHEZMOI_MODULES="$val" ;;
+        prompt.theme)    CHEZMOI_PROMPT_THEME="$val"; _CONFIG_FROM_THEME="$_CONFIG_VAL" ;;
+        prompt.segments) CHEZMOI_PROMPT_SEGMENTS="$val"; _CONFIG_FROM_SEGMENTS="$_CONFIG_VAL" ;;
+        ssh.modules)     _SSH_CHEZMOI_MODULES="$val"; _CONFIG_FROM_SSH="$_CONFIG_VAL" ;;
         modules.disabled)
             # shellcheck disable=SC2034  # lue par chezmoi.sh
             CHEZMOI_MODULES_DISABLED="$val" ;;
@@ -142,11 +143,34 @@ _chezmoi_config_list() {
     done
 }
 
+## Remplace la ligne de la clé $1 par "$1=$2" (ou la retire si $2 est vide). Écrit dans un fichier
+## voisin, renommé seulement si tout a réussi : un disque plein ne fait perdre aucun réglage. Si le
+## fichier est un lien (dotfiles), c'est sa cible qui est remplacée.
+_chezmoi_config_write() {
+    local tmp
+    local cible="$CHEZMOI_CONFIG_FILE" lien n=0
+    while [ -L "$cible" ] && [ "$n" -lt 10 ]; do
+        lien=$(readlink "$cible")
+        case "$lien" in /*) cible="$lien" ;; *) cible="${cible%/*}/$lien" ;; esac
+        n=$((n + 1))
+    done
+    if mkdir -p "${cible%/*}" && tmp=$(mktemp "$cible.XXXXXX" 2>/dev/null); then
+        if { [ ! -f "$cible" ] || awk -v cle="$1=" 'index($0, cle) != 1' "$cible"; } >| "$tmp" 2>/dev/null \
+            && { [ -z "$2" ] || printf '%s=%s\n' "$1" "$2" >> "$tmp"; } 2>/dev/null \
+            && mv -f "$tmp" "$cible"; then
+            return 0
+        fi
+        rm -f "$tmp"
+    fi
+    printf "%b\n" "${_CONFIG_ERR}chezmoi config: écriture impossible dans ${CHEZMOI_CONFIG_FILE}, réglages inchangés${_CONFIG_RESET}" >&2
+    return 1
+}
+
 ## Sans valeur : liste les choix possibles pour une clé à choix fermé (ex: prompt.theme) au lieu
 ## d'échouer ; pour une clé à valeur libre (ex: ssh.modules), affiche toujours l'usage.
 _chezmoi_config_set() {
     [ -n "$ZSH_VERSION" ] && emulate -L bash   # découpage des listes sur les espaces
-    local key="$1" val="$2" tmp choices current c
+    local key="$1" val="$2" choices current c
     if ! _chezmoi_config_is_known "$key"; then
         printf "%b\n" "${_CONFIG_ERR}chezmoi config: clé inconnue '${key}' (clés: ${_CHEZMOI_CONFIG_KEYS})${_CONFIG_RESET}" >&2
         return 1
@@ -182,31 +206,26 @@ _chezmoi_config_set() {
     fi
     choices="$(_chezmoi_config_choices "$key")"
     case " $choices " in
-        "  "|*" $val "*) ;;
+        "  ") ;;                       # valeur libre
+        *" ${val//[[:space:]]/,} "*) ;;   # un seul mot : "agnoster floriaaan" est refusé
         *)
             printf "%b\n" "${_CONFIG_ERR}chezmoi config: valeur inconnue '${val}' pour ${key} (choix: ${choices})${_CONFIG_RESET}" >&2
             return 1
             ;;
     esac
-    mkdir -p "$CHEZMOI_CONFIG_DIR"
-    tmp=$(mktemp) || return 1
-    [ -f "$CHEZMOI_CONFIG_FILE" ] && grep -v "^${key}=" "$CHEZMOI_CONFIG_FILE" > "$tmp"
-    printf '%s=%s\n' "$key" "$val" >> "$tmp"
-    mv "$tmp" "$CHEZMOI_CONFIG_FILE"
+    _chezmoi_config_write "$key" "$val" || return 1
     _chezmoi_config_apply "$key"
     printf "%b\n" "${_CONFIG_OK}chezmoi config: ${key} = ${val}${_CONFIG_RESET}"
 }
 
 _chezmoi_config_unset() {
-    local key="$1" tmp default
+    local key="$1" default
     if ! _chezmoi_config_is_known "$key"; then
         printf "%b\n" "${_CONFIG_ERR}chezmoi config: clé inconnue '${key}' (clés: ${_CHEZMOI_CONFIG_KEYS})${_CONFIG_RESET}" >&2
         return 1
     fi
     if [ -f "$CHEZMOI_CONFIG_FILE" ]; then
-        tmp=$(mktemp) || return 1
-        grep -v "^${key}=" "$CHEZMOI_CONFIG_FILE" > "$tmp"
-        mv "$tmp" "$CHEZMOI_CONFIG_FILE"
+        _chezmoi_config_write "$key" "" || return 1
     fi
     _chezmoi_config_apply "$key"
     default="$(_chezmoi_config_default "$key")"
@@ -218,7 +237,7 @@ _chezmoi_config_unset() {
 ## plusieurs clés d'un coup sans un "set" par clé).
 _chezmoi_config_edit() {
     mkdir -p "$CHEZMOI_CONFIG_DIR"
-    [ -f "$CHEZMOI_CONFIG_FILE" ] || : > "$CHEZMOI_CONFIG_FILE"
+    [ -f "$CHEZMOI_CONFIG_FILE" ] || ( umask 077; : > "$CHEZMOI_CONFIG_FILE" )
     local editor="${EDITOR:-vi}"
     if ! command -v "$editor" >/dev/null 2>&1; then
         editor="vi"
