@@ -373,7 +373,7 @@ echo n | extract piege.tar.gz > /dev/null 2>&1
 echo "apres_refus=$(cat .zshrc)" >> $OUT
 echo | extract piege.tar.gz > /dev/null 2>&1
 echo "apres_accord=$(cat .zshrc)" >> $OUT
-cp doc.tar.gz -- -tiret.tar.gz
+cp doc.tar.gz ./-tiret.tar.gz
 mkdir sortie
 extract -tiret.tar.gz sortie > /dev/null 2>&1
 EOF

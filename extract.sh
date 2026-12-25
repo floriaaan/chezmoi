@@ -58,9 +58,10 @@ _extract_required_bin() {
 ## mono-fichier (.gz...), le nom du fichier décompressé.
 _extract_list() {
     local archive="$1"
-    ## GNU tar échappe sinon les accents ("\303\251"), et le fichier existant ne serait pas reconnu.
+    ## tar écrit sinon les accents "\303\251", et le fichier existant ne serait pas reconnu : option
+    ## dédiée pour GNU tar, langue UTF-8 pour celui de macOS/BSD.
     local -a tar_cmd
-    tar_cmd=(tar)
+    tar_cmd=(env LC_ALL=en_US.UTF-8 tar)
     tar --quoting-style=literal --version >/dev/null 2>&1 && tar_cmd=(tar --quoting-style=literal)
     case "$archive" in
         *.tar.gz|*.tgz)   "${tar_cmd[@]}" -tzf "$archive" ;;
