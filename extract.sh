@@ -9,11 +9,15 @@ _EXTRACT_RESET='\033[0m'
 
 _EXTRACT_FORMATS_LIST=".tar.gz .tgz .tar.bz2 .tbz2 .tar.xz .txz .tar.zst .tar .gz .bz2 .xz .zip .7z .rar"
 
+## Entrée = oui. Renvoie 2 si aucune réponse n'est possible (fin d'entrée : script, Ctrl-D).
 _extract_confirm() {
     [ -n "$ZSH_VERSION" ] && emulate -L bash
-    local msg="$1" answer
-    printf "%b" "${_EXTRACT_INFO}${msg} [Y/n]${_EXTRACT_RESET} "
-    read -r answer
+    local msg="$1" answer=""
+    printf '%b%s%b ' "$_EXTRACT_INFO" "${msg} [Y/n]" "$_EXTRACT_RESET"
+    if ! read -r answer && [ -z "$answer" ]; then
+        echo
+        return 2
+    fi
     [[ -z "$answer" || "$answer" =~ ^[yY]$ ]]
 }
 
@@ -50,45 +54,85 @@ _extract_required_bin() {
     esac
 }
 
-## Liste des entrées de premier niveau d'une archive tar/zip (une par ligne, sans doublon)
-_extract_list_roots() {
+## Tous les chemins contenus dans une archive, un par ligne ("./" initial retiré). Pour un format
+## mono-fichier (.gz...), le nom du fichier décompressé.
+_extract_list() {
     local archive="$1"
+    ## GNU tar échappe sinon les accents ("\303\251"), et le fichier existant ne serait pas reconnu.
+    local -a tar_cmd
+    tar_cmd=(tar)
+    tar --quoting-style=literal --version >/dev/null 2>&1 && tar_cmd=(tar --quoting-style=literal)
     case "$archive" in
-        *.tar.gz|*.tgz)  tar -tzf "$archive" 2>/dev/null ;;
-        *.tar.bz2|*.tbz2) tar -tjf "$archive" 2>/dev/null ;;
-        *.tar.xz|*.txz)  tar -tJf "$archive" 2>/dev/null ;;
-        *.tar.zst)       tar --zstd -tf "$archive" 2>/dev/null ;;
-        *.tar)           tar -tf "$archive" 2>/dev/null ;;
-        *.zip)           unzip -Z1 "$archive" 2>/dev/null ;;
-    esac | sed -E 's#^\./##' | cut -d/ -f1 | sort -u | sed '/^$/d'
+        *.tar.gz|*.tgz)   "${tar_cmd[@]}" -tzf "$archive" ;;
+        *.tar.bz2|*.tbz2) "${tar_cmd[@]}" -tjf "$archive" ;;
+        *.tar.xz|*.txz)   "${tar_cmd[@]}" -tJf "$archive" ;;
+        *.tar.zst)        "${tar_cmd[@]}" --zstd -tf "$archive" ;;
+        *.tar)            "${tar_cmd[@]}" -tf "$archive" ;;
+        *.gz|*.bz2|*.xz)  _extract_basename "$archive" ;;
+        *.zip)            unzip -Z1 "$archive" ;;
+        *.7z)             7z l -ba -slt "$archive" | sed -n 's/^Path = //p' ;;
+        *.rar)            unrar lb "$archive" ;;
+    esac 2>/dev/null | sed -E 's#^\./##; /^$/d'
 }
 
 ## Protection anti-tarbomb : si l'archive a >1 entrée racine, propose un dossier dédié.
 ## Positionne _EXTRACT_TARGET_DIR (".": pas de proposition/refusée, sinon le dossier créé).
 _extract_check_tarbomb() {
     [ -n "$ZSH_VERSION" ] && emulate -L bash
-    local archive="$1" roots count suggested
+    local archive="$1" contenu="$2" count suggested
     _EXTRACT_TARGET_DIR="."
     case "$archive" in
         *.tar.gz|*.tgz|*.tar.bz2|*.tbz2|*.tar.xz|*.txz|*.tar.zst|*.tar|*.zip) ;;
         *) return 0 ;;   # formats mono-fichier (gz/bz2/xz seuls) : pas de notion de racine multiple
     esac
 
-    roots=$(_extract_list_roots "$archive")
-    count=$(printf '%s\n' "$roots" | sed '/^$/d' | wc -l | tr -d ' ')
+    count=$(printf '%s\n' "$contenu" | cut -d/ -f1 | sort -u | sed '/^$/d' | wc -l | tr -d ' ')
     [ "$count" -le 1 ] && return 0
 
     suggested="$(_extract_basename "$archive")"
-    printf "%b\n" "${_EXTRACT_WARN}extract: '${archive}' contient ${count} entrées à la racine (tarbomb potentiel)${_EXTRACT_RESET}"
-    if _extract_confirm "Créer '${suggested}/' et y extraire ?"; then
-        mkdir -p "$suggested" || return 1
-        _EXTRACT_TARGET_DIR="$suggested"
-    fi
-    return 0
+    printf '%b%s%b\n' "$_EXTRACT_WARN" "extract: '${archive#./}' contient ${count} entrées à la racine (tarbomb potentiel)" "$_EXTRACT_RESET"
+    _extract_confirm "Créer '${suggested}/' et y extraire ?"
+    [ $? -eq 1 ] && return 0
+    mkdir -p "./$suggested" || return 1
+    _EXTRACT_TARGET_DIR="./$suggested"
 }
 
+## Accord avant de remplacer des fichiers existants de $1 par ceux de la liste $2. Pose
+## _EXTRACT_REPLACE=1 si des fichiers vont l'être. Sans réponse possible : refus.
+_extract_check_existing() {
+    [ -n "$ZSH_VERSION" ] && emulate -L bash
+    local dir="$1" contenu="$2" entree n=0 exemples=""
+    _EXTRACT_REPLACE=0
+    [ -n "$(ls -A "$dir" 2>/dev/null)" ] || return 0
+    while IFS= read -r entree; do
+        [ -n "$entree" ] || continue
+        [ -e "$dir/$entree" ] || [ -L "$dir/$entree" ] || continue
+        [ -d "$dir/$entree" ] && continue   # dossier déjà là : l'archive s'y ajoute, rien n'est perdu
+        n=$((n + 1))
+        [ "$n" -le 5 ] && exemples="${exemples}  ${entree//[[:cntrl:]]/?}"$'\n'
+    done <<< "$contenu"
+    [ "$n" -eq 0 ] && return 0
+
+    [ "$n" -gt 5 ] && exemples="${exemples}  … et $((n - 5)) de plus"$'\n'
+    printf '%b%s%b\n%s' "$_EXTRACT_WARN" "extract: ${n} fichier(s) déjà présent(s) seraient remplacés :" "$_EXTRACT_RESET" "$exemples"
+    _extract_confirm "Remplacer ?" || return 1
+    _EXTRACT_REPLACE=1
+}
+
+## $3 = 1 : remplacement des fichiers existants déjà accepté (évite une seconde question de l'outil).
 _extract_run() {
-    local archive="$1" dir="$2"
+    local archive="$1" dir="$2" nom
+    local -a force
+    force=()
+    if [ "$3" = 1 ]; then
+        case "$archive" in
+            *.zip) force=(-o) ;;
+            *.7z)  force=(-aoa) ;;
+            *.rar) force=(-o+) ;;
+            *)     force=(-f) ;;
+        esac
+    fi
+    nom="$(_extract_basename "$archive")"
     case "$archive" in
         *.tar.gz|*.tgz)   tar -xzf "$archive" -C "$dir" ;;
         *.tar.bz2|*.tbz2) tar -xjf "$archive" -C "$dir" ;;
@@ -96,17 +140,17 @@ _extract_run() {
         *.tar.zst)        tar --zstd -xf "$archive" -C "$dir" ;;
         *.tar)            tar -xf "$archive" -C "$dir" ;;
         *.gz)
-            if [ "$dir" = "." ]; then gunzip -k "$archive"
-            else gunzip -k -c "$archive" > "$dir/$(basename "${archive%.gz}")"; fi ;;
+            if [ "$dir" = "." ]; then gunzip -k ${force[@]+"${force[@]}"} "$archive"
+            else gunzip -k -c "$archive" > "$dir/$nom"; fi ;;
         *.bz2)
-            if [ "$dir" = "." ]; then bunzip2 -k "$archive"
-            else bunzip2 -k -c "$archive" > "$dir/$(basename "${archive%.bz2}")"; fi ;;
+            if [ "$dir" = "." ]; then bunzip2 -k ${force[@]+"${force[@]}"} "$archive"
+            else bunzip2 -k -c "$archive" > "$dir/$nom"; fi ;;
         *.xz)
-            if [ "$dir" = "." ]; then unxz -k "$archive"
-            else unxz -k -c "$archive" > "$dir/$(basename "${archive%.xz}")"; fi ;;
-        *.zip) unzip -q "$archive" -d "$dir" ;;
-        *.7z)  7z x "$archive" -o"$dir" >/dev/null ;;
-        *.rar) unrar x -y "$archive" "$dir/" >/dev/null ;;
+            if [ "$dir" = "." ]; then unxz -k ${force[@]+"${force[@]}"} "$archive"
+            else unxz -k -c "$archive" > "$dir/$nom"; fi ;;
+        *.zip) unzip -q ${force[@]+"${force[@]}"} "$archive" -d "$dir" ;;
+        *.7z)  7z x ${force[@]+"${force[@]}"} "$archive" -o"$dir" >/dev/null ;;
+        *.rar) unrar x ${force[@]+"${force[@]}"} "$archive" "$dir/" >/dev/null ;;
     esac
 }
 
@@ -143,21 +187,39 @@ extract() {
         return 1
     fi
 
-    local target_dir
+    ## "./" devant un nom relatif : "-x.tar" serait lu comme une option, "@x" ou "hote:x" comme autre
+    ## chose qu'un fichier par certains outils.
+    local source_archive="$archive" contenu target_dir ou
+    case "$source_archive" in /*|./*|../*) ;; *) source_archive="./$source_archive" ;; esac
+    contenu=$(_extract_list "$source_archive")
     if [ -n "$dest" ]; then
-        mkdir -p "$dest" || { printf "%b\n" "${_EXTRACT_ERR}extract: impossible de créer '${dest}'${_EXTRACT_RESET}" >&2; return 1; }
         target_dir="$dest"
+        case "$target_dir" in -*) target_dir="./$target_dir" ;; esac
+        mkdir -p "$target_dir" || { printf "%b\n" "${_EXTRACT_ERR}extract: impossible de créer '${dest}'${_EXTRACT_RESET}" >&2; return 1; }
     else
-        _extract_check_tarbomb "$archive" || return 1
+        _extract_check_tarbomb "$source_archive" "$contenu" || return 1
         target_dir="$_EXTRACT_TARGET_DIR"
     fi
 
-    if ! _extract_run "$archive" "$target_dir"; then
+    ## Sans destination, gunzip et consorts écrivent à côté de l'archive, pas dans le dossier courant.
+    ou="$target_dir"
+    if [ "$target_dir" = "." ]; then
+        case "$source_archive" in
+            *.tar.gz|*.tar.bz2|*.tar.xz) ;;
+            *.gz|*.bz2|*.xz) ou="$(dirname "$source_archive")" ;;
+        esac
+    fi
+    if ! _extract_check_existing "$ou" "$contenu"; then
+        printf "%b\n" "${_EXTRACT_ERR}extract: annulé, rien n'a été extrait${_EXTRACT_RESET}"
+        return 1
+    fi
+
+    if ! _extract_run "$source_archive" "$target_dir" "$_EXTRACT_REPLACE"; then
         printf "%b\n" "${_EXTRACT_ERR}extract: échec de l'extraction de '${archive}'${_EXTRACT_RESET}" >&2
         return 1
     fi
 
-    printf "%b\n" "${_EXTRACT_OK}extract: ${archive} → ${target_dir}${_EXTRACT_RESET}"
+    printf "%b\n" "${_EXTRACT_OK}extract: ${archive} → ${dest:-${target_dir#./}}${_EXTRACT_RESET}"
 }
 
 compress() {

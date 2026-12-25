@@ -153,3 +153,71 @@ test_compress_unknown_extension_fails() {
 test_compress_missing_dest_fails() {
     assert_failure "compress sans fichiers échoue" -- compress "out.tar.gz"
 }
+
+## Archives de chaque format contenant "é'\"$x.txt" (nouveau), à extraire là où il existe déjà.
+test_extract_asks_before_replacing_every_format() {
+    (
+        local work fmt nom
+        nom="é \$x.txt"
+        work=$(mktemp -d)
+        cd "$work" || exit 1
+        mkdir src
+        echo nouveau > "src/$nom"
+        for fmt in tar tar.gz tar.bz2 tar.xz tar.zst zip 7z; do
+            case "$fmt" in
+                tar.zst) command -v zstd >/dev/null 2>&1 || continue ;;
+                7z)      command -v 7z >/dev/null 2>&1 || continue ;;
+                zip)     command -v unzip >/dev/null 2>&1 && command -v zip >/dev/null 2>&1 || continue ;;
+            esac
+            (cd src && compress "../a.$fmt" "$nom" >/dev/null)
+            mkdir "ici.$fmt"
+            echo original > "ici.$fmt/$nom"
+            assert_match "seraient remplacés" "$(cd "ici.$fmt" && printf 'n\n' | LC_ALL=C extract "../a.$fmt" 2>&1)" "$fmt: prévient avant de remplacer (accents compris)"
+            assert_eq original "$(cat "ici.$fmt/$nom")" "$fmt: refus = fichier intact"
+            (cd "ici.$fmt" && extract "../a.$fmt" . </dev/null >/dev/null 2>&1)
+            assert_eq original "$(cat "ici.$fmt/$nom")" "$fmt: pas de réponse possible = fichier intact"
+            (cd "ici.$fmt" && printf '\n' | extract "../a.$fmt" >/dev/null 2>&1)
+            assert_eq nouveau "$(cat "ici.$fmt/$nom")" "$fmt: accord = fichier remplacé"
+        done
+    )
+}
+
+test_extract_single_file_formats() {
+    (
+        local fmt
+        cd "$(mktemp -d)" || exit 1
+        mkdir loin sortie
+        for fmt in gz bz2 xz; do
+            echo nouveau > "loin/f$fmt"
+            compress "loin/f$fmt.$fmt" "loin/f$fmt" >/dev/null
+            echo original > "loin/f$fmt"
+            printf 'n\n' | extract "loin/f$fmt.$fmt" >/dev/null 2>&1
+            assert_eq original "$(cat "loin/f$fmt")" ".$fmt: refus = fichier intact, à côté de l'archive"
+            printf '\n' | extract "loin/f$fmt.$fmt" >/dev/null 2>&1
+            assert_eq nouveau "$(cat "loin/f$fmt")" ".$fmt: accord = fichier remplacé"
+            extract "loin/f$fmt.$fmt" sortie >/dev/null 2>&1
+            assert_eq nouveau "$(cat "sortie/f$fmt")" ".$fmt: destination donnée"
+        done
+    )
+}
+
+test_extract_odd_names_and_merge() {
+    (
+        cd "$(mktemp -d)" || exit 1
+        mkdir -p d/sous e
+        echo a > d/a; echo b > d/sous/b
+        tar -cf ok.tar d
+        cp ok.tar ./-t.tar; cp ok.tar "hote:x.tar"; cp ok.tar "@x.tar"
+        rm d/a
+        local n
+        for n in -t.tar hote:x.tar @x.tar; do
+            assert_success "archive nommée '$n' extraite" -- extract "$n" "e/${n%.tar}"
+        done
+        assert_success "e/ rempli" -- test -f "e/hote:x/d/a"
+        mkdir neuf && cd neuf || exit 1
+        mkdir d && echo garde > d/a_moi
+        extract ../ok.tar </dev/null >/dev/null
+        assert_success "dossier existant sans fichier commun: complété sans question" -- test -f d/sous/b
+        assert_eq garde "$(cat d/a_moi)" "le reste du dossier est conservé"
+    )
+}
