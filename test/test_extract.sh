@@ -237,3 +237,24 @@ test_extract_symlinked_folder_not_replaced_silently() {
         assert_success "lien vers un dossier: gardé sans accord" -- test -L ici/data
     )
 }
+
+test_compress_existing_archive_asks_first() {
+    (
+        cd "$(mktemp -d)" || exit 1
+        local fmt avant
+        echo neuf > f
+        for fmt in tar.gz tar gz bz2 xz zip 7z; do
+            case "$fmt" in zip|7z) command -v "$fmt" >/dev/null 2>&1 || continue ;; esac
+            echo vieux > g
+            compress "a.$fmt" g </dev/null >/dev/null 2>&1
+            assert_success "compress .$fmt: pas de question pour une nouvelle archive" -- test -s "a.$fmt"
+            avant=$(cksum < "a.$fmt")
+            compress "a.$fmt" f </dev/null >/dev/null 2>&1
+            assert_eq "1 $avant" "$? $(cksum < "a.$fmt")" "compress .$fmt: archive existante intacte sans réponse possible"
+            echo n | compress "a.$fmt" f >/dev/null 2>&1
+            assert_eq "$avant" "$(cksum < "a.$fmt")" "compress .$fmt: archive existante intacte si on refuse"
+            (set -o noclobber; echo | compress "a.$fmt" f >/dev/null 2>&1)
+            assert_not_match "^$avant\$" "$(cksum < "a.$fmt")" "compress .$fmt: Entrée = oui"
+        done
+    )
+}

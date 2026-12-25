@@ -229,6 +229,19 @@ extract() {
     printf "%b\n" "${_EXTRACT_OK}extract: ${archive} → ${dest:-${target_dir#./}}${_EXTRACT_RESET}"
 }
 
+## Accord avant de toucher à une archive $1 déjà présente. Sans réponse possible : refus.
+_compress_check_existing() {
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    local question
+    case "$1" in
+        *.zip|*.7z|*.rar) question="'$1' existe déjà. Y ajouter ces fichiers ?" ;;   # ces outils complètent l'archive
+        *)                question="'$1' existe déjà. Remplacer ?" ;;
+    esac
+    _extract_confirm "${question//[[:cntrl:]]/?}" && return 0
+    printf "%b\n" "${_EXTRACT_ERR}compress: annulé, rien n'a été modifié${_EXTRACT_RESET}" >&2
+    return 1
+}
+
 compress() {
     [ -n "$ZSH_VERSION" ] && emulate -L bash
     local dest="$1"
@@ -237,6 +250,7 @@ compress() {
         return 1
     fi
     shift
+    _compress_check_existing "$dest" || return 1
 
     case "$dest" in
         *.tar.gz|*.tgz)   tar -czf "$dest" "$@" ;;
@@ -246,13 +260,13 @@ compress() {
         *.tar)            tar -cf "$dest" "$@" ;;
         *.gz)
             [ $# -eq 1 ] || { printf "%b\n" "${_EXTRACT_ERR}compress: .gz ne supporte qu'un seul fichier (utilise .tar.gz pour plusieurs)${_EXTRACT_RESET}" >&2; return 1; }
-            gzip -k -c "$1" > "$dest" ;;
+            gzip -k -c "$1" >| "$dest" ;;
         *.bz2)
             [ $# -eq 1 ] || { printf "%b\n" "${_EXTRACT_ERR}compress: .bz2 ne supporte qu'un seul fichier (utilise .tar.bz2 pour plusieurs)${_EXTRACT_RESET}" >&2; return 1; }
-            bzip2 -k -c "$1" > "$dest" ;;
+            bzip2 -k -c "$1" >| "$dest" ;;
         *.xz)
             [ $# -eq 1 ] || { printf "%b\n" "${_EXTRACT_ERR}compress: .xz ne supporte qu'un seul fichier (utilise .tar.xz pour plusieurs)${_EXTRACT_RESET}" >&2; return 1; }
-            xz -k -c "$1" > "$dest" ;;
+            xz -k -c "$1" >| "$dest" ;;
         *.zip)
             command -v zip >/dev/null 2>&1 || { printf "%b\n" "${_EXTRACT_ERR}compress: binaire 'zip' manquant${_EXTRACT_RESET}" >&2; return 1; }
             zip -rq "$dest" "$@" ;;
