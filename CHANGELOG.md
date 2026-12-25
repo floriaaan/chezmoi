@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.11.1
+Mise à niveau : fiabilité, sécurité, vitesse. Aucun nom de commande, d'option ou de réglage ne change.
+
+Ce que vous verrez changer :
+- fix: `gtag` — le numéro part aussi des tags d'origin, `v1.4.2` compte comme `1.4.2` (numéro proposé toujours sans préfixe) ; la question rappelle « dernier → nouveau » ; un tag de production depuis `staging` est signalé ; `--rc` avec `--dev`, ou `major` avec `patch`, sont refusés ; rien n'est supprimé avant l'accord ; un envoi raté ne laisse pas de tag local ; sans réponse possible (script), c'est non. Entrée = oui, comme avant
+- fix: `ssh` — le `~/.bashrc` du serveur est chargé avant la configuration embarquée (`CHEZMOI_SSH_NO_BASHRC=1` revient au comportement précédent) ; options groupées comprises (`-vp 2222`, `-Ai clé`, `-fN`) ; `-O`, `-W`, `-s` et `-o RemoteCommand` laissés intacts ; `ssh-chezmoi-test` ne classe plus un hôte injoignable comme incompatible
+- fix: `extract` — demande avant de remplacer un fichier existant ; sans réponse possible, n'extrait rien
+- fix: `ports`/`kport` — fonctionnent sur macOS (`lsof`) ; erreur explicite si aucun outil n'est utilisable
+- fix: `dprune` — docker demande confirmation (`dprune -f` pour s'en passer)
+- fix: `chezmoi config set prompt.theme` — un thème inconnu est refusé au lieu d'être enregistré
+- fix: durée « took » du prompt bash — seule la dernière commande compte, plus l'attente au clavier
+- fix: `grep` coloré — la détection échouait toujours, l'alias n'était jamais posé
+- fix: prompt — la branche n'est plus affichée à l'intérieur d'un dossier `.git` ni d'un dépôt nu ; un caractère de contrôle dans un nom est affiché `?`
+
+Sous zsh, réparé :
+- fix: `chezmoi config` — les réglages enregistrés sont acceptés et relus à l'ouverture
+- fix: `z` — les dossiers visités sont enregistrés
+- fix: `gtag list` et cache de `ssh-chezmoi-test`
+- fix: `git show HEAD^` s'écrit sans guillemets (`EXTENDED_GLOB` retiré)
+
+Sous le capot :
+- fix: `z` — plus de liste perdue avec plusieurs terminaux ouverts ; `~/.zdirs` lisible par son seul propriétaire
+- fix: `config` — une variable posée avant le chargement (`CHEZMOI_PROMPT_THEME`...) est gardée si la clé n'est pas enregistrée
+- fix: un `PROMPT_COMMAND` finissant par `;` ne provoque plus d'erreur à chaque prompt
+- refactor: `prompt.sh`/`prompt.zsh` — les textes venus de l'extérieur sont référencés, plus recopiés ; un seul appel à git
+- perf: ouverture 47 → 37 ms (zsh) et 45 → 22 ms (bash), retour du prompt 16 → 4 ms (zsh) et 43 → 10 ms (bash), préparation ssh 25 → 13 ms (machine de test Linux)
+- test: parcours essentiels en sessions réelles (`test/parcours.sh`), CI sur Linux et macOS ; règles du projet dans `STANDARDS.md`
+
 ## 1.11.0
 - feat: `appssh` — CLI Bash sans dépendance ajoutée pour les connexions SSH applicatives : découverte des aliases littéraux depuis `~/.ssh/config` et ses `Include` globaux, résolution dynamique des préfixes avec ou sans `api`, erreur sur les ambiguïtés et environnement obligatoire (`-d`/`-r`/`-p`). Actions `db` et `logs` PM2 (`--lines`/`-n`), affichage explicite des cibles de production, commandes `--resolve` et `--services`
 - feat: `appssh service1 service2 -r db` — lancement de deux tunnels DB dans le même environnement après résolution des deux aliases ; Ctrl+C ou l'arrêt d'un tunnel ferme les deux sessions, avec conservation du statut du premier tunnel terminé
