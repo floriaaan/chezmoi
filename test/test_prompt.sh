@@ -363,3 +363,73 @@ test_prompt_remote_wins_over_server_ps1() {
     out=$(printf 'true\necho "ps1=$PS1"\n' | _prompt_bash_session "PROMPT_COMMAND='PS1=SERVEUR'" "CHEZMOI_PROMPT_THEME=floriaaan" 1)
     assert_match "ps1=.*❯" "$out" "session distante: le PROMPT_COMMAND du serveur n'écrase pas le prompt"
 }
+
+## --- git : flèches, vieux git, et rien d'exécuté ni de verrouillé par le prompt ---
+
+## Dépôt en avance de 2 et en retard de 1 sur son amont, avec un fichier modifié ; se place dedans.
+_prompt_depot_decale() {
+    local d
+    d=$(mktemp -d)
+    export GIT_CONFIG_GLOBAL="$d/gitconfig"
+    git config --file "$GIT_CONFIG_GLOBAL" user.name test
+    git config --file "$GIT_CONFIG_GLOBAL" user.email test@test.local
+    git init -q --bare "$d/amont"
+    git init -q "$d/depot"
+    cd "$d/depot" || exit 1
+    git symbolic-ref HEAD refs/heads/main
+    echo a > f; git add f; git commit -qm 1; git commit -q --allow-empty -m 2
+    git remote add origin "$d/amont"
+    git push -q -u origin main 2>/dev/null
+    git reset -q --hard HEAD~1
+    git commit -q --allow-empty -m 3; git commit -q --allow-empty -m 4
+    echo b > f
+}
+
+test_prompt_git_arrows_and_dirty() {
+    (
+        _prompt_depot_decale
+        _git_refresh
+        assert_eq "main 1 2 1" "$_git_branch $_git_dirty $_git_ahead $_git_behind" "git: branche, modifié, avance 2, retard 1"
+        _GIT_STATUS_V2=0
+        _git_refresh
+        assert_eq "main 1 2 1" "$_git_branch $_git_dirty $_git_ahead $_git_behind" "vieux git (repli): mêmes valeurs"
+    )
+}
+
+test_prompt_git_runs_no_hook_and_takes_no_lock() {
+    (
+        _prompt_depot_decale
+        local vu="$PWD/../vu"
+        printf '#!/bin/sh\ntouch "%s"\n' "$vu" > .git/hooks/post-index-change
+        chmod +x .git/hooks/post-index-change
+        ## Même contenu, date différente : un "git status" ordinaire réécrirait l'index.
+        git checkout -q f
+        rm -f "$vu"
+        touch -t 200001010000 f
+        local avant
+        avant=$(cksum < .git/index)
+        _git_refresh
+        assert_eq "$avant" "$(cksum < .git/index)" "le prompt ne réécrit pas l'index (pas de verrou)"
+        _prompt_git update-index --refresh >/dev/null
+        assert_failure "le prompt ne lance pas les hooks du dépôt" -- test -e "$vu"
+    )
+}
+
+test_prompt_ready_last_in_command_array() {
+    if ! bash -c '[ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 51 ]'; then
+        _test_skip "PROMPT_COMMAND en tableau: bash < 5.1"
+        return 0
+    fi
+    local out
+    out=$(printf 'true\necho "ps1=$PS1"\n' | _prompt_bash_session "f1() { :; }; f2() { PS1='SERVEUR>'; }; PROMPT_COMMAND=(f1 f2)" "CHEZMOI_PROMPT_THEME=floriaaan" 1)
+    assert_match "ps1=.*❯" "$out" "PROMPT_COMMAND en tableau: notre prompt reste le dernier mot en session distante"
+}
+
+test_prompt_update_from_old_version_same_session() {
+    local out
+    out=$({ printf 'true\n'; sleep 4; printf 'true\necho "duree=[$_duration_text] pc=$PROMPT_COMMAND"\n'; } \
+        | _prompt_bash_session '_cmd_timer_trap() { [ -z "$_cmd_timer_start" ] && _cmd_timer_start=$SECONDS; }; trap _cmd_timer_trap DEBUG; PROMPT_COMMAND="_build_ps1;_z_add;_chezmoi_history_sync"')
+    assert_match "duree=\[\]" "$out" "mise à jour en cours de session: l'ancien chronomètre ne compte plus l'attente"
+    assert_not_match "not found|introuvable" "$out" "mise à jour en cours de session: aucune erreur"
+    assert_match "pc=_build_ps1;_z_add;_chezmoi_history_sync;_prompt_ready" "$out" "mise à jour en cours de session: accroche finale ajoutée"
+}

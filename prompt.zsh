@@ -136,8 +136,11 @@ _GIT_STATUS_V2=1
 
 ## Le prompt lance git tout seul, dès l'entrée dans un dossier : les réglages du dépôt qui désignent
 ## un programme à exécuter (fsmonitor, hooks) sont neutralisés pour ces appels-là uniquement.
+## GIT_OPTIONAL_LOCKS=0 : "git status" verrouillerait sinon l'index à chaque prompt, et ferait échouer
+## un "git add" lancé au même moment dans un autre terminal ou un éditeur.
+## GIT_ALLOW_PROTOCOL=none : jamais de téléchargement (clone partiel), ni du programme qu'il désigne.
 _prompt_git() {
-    command git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c safe.bareRepository=explicit \
+    GIT_OPTIONAL_LOCKS=0 GIT_ALLOW_PROTOCOL=none command git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c safe.bareRepository=explicit \
         "$@" 2>/dev/null
 }
 
