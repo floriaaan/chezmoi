@@ -3,8 +3,6 @@
 ## car certaines options d'historique doivent être posées avant tout le reste.
 
 if [ -n "$ZSH_VERSION" ]; then
-    setopt EXTENDED_GLOB
-
     HISTSIZE=50000
     SAVEHIST=50000
     HISTFILE="${HISTFILE:-$HOME/.zsh_history}"
