@@ -263,6 +263,8 @@ EOF
         COMP_WORDS=(gco "")
         COMP_CWORD=1
         COMPREPLY=()
+        ## zsh n'appelle une fonction de complétion bash qu'à travers bashcompinit, donc en émulation.
+        [ -n "$ZSH_VERSION" ] && emulate -L bash
         _completion_lazy_git_alias
         assert_match "fake-branch" "${COMPREPLY[*]}" "1er <TAB> sur gco: charge git-completion.bash et répond dès le premier appel"
     )

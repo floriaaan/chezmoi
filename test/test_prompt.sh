@@ -124,7 +124,7 @@ test_prompt_theme_default_matches_real_bash_defaults() {
 test_agnoster_context_hidden_locally_non_root() {
     (
         if [ "${EUID:-1000}" -eq 0 ]; then
-            printf "%b\n" "${_TEST_OK}ok${_TEST_RESET} (root, test sauté)"
+            _test_skip "root"
             return 0
         fi
         _CHEZMOI_IS_SSH=0
@@ -186,7 +186,7 @@ test_node_segment_hidden_outside_node_project() {
 
 test_node_segment_shown_with_package_json() {
     (
-        command -v node >/dev/null 2>&1 || { printf "%b\n" "${_TEST_OK}ok${_TEST_RESET} (node absent, test sauté)"; return 0; }
+        command -v node >/dev/null 2>&1 || { _test_skip "node absent"; return 0; }
         local tmp
         tmp=$(mktemp -d)
         cd "$tmp" || exit 1

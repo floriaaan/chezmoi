@@ -93,7 +93,7 @@ test_ssh_remote_command_isolates_process_substitution_in_bash_dash_c() {
     # <(...) est une syntaxe bash : elle doit être confinée dans un 'bash -c ...' explicite pour
     # rester sûre même si le shell qui exécute cette commande côté sshd est sh/dash.
     if ! command -v dash >/dev/null 2>&1; then
-        printf "%b\n" "${_TEST_OK}ok${_TEST_RESET} (dash absent, test sauté)"
+        _test_skip "dash absent"
         return 0
     fi
     local out
@@ -335,7 +335,7 @@ test_ssh_remote_keeps_server_settings() {
 }
 
 test_ssh_zsh_remote_leaves_no_file() {
-    command -v zsh >/dev/null 2>&1 || return 0
+    command -v zsh >/dev/null 2>&1 || { _test_skip "zsh absent"; return 0; }
     (
         _ssh_serveur zsh .zshrc >/dev/null
         assert_eq "" "$(find "$HOME_SERVEUR" -mindepth 1 -maxdepth 1 -name 'tmp.*')" "zsh distant: dossier temporaire retiré"

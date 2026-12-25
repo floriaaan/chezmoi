@@ -62,11 +62,11 @@ test_config_set_overwrites_previous_value() {
     (
         CHEZMOI_CONFIG_DIR=$(mktemp -d)
         CHEZMOI_CONFIG_FILE="$CHEZMOI_CONFIG_DIR/config"
-        _chezmoi_config_set prompt.theme "one" >/dev/null
-        _chezmoi_config_set prompt.theme "two" >/dev/null
+        _chezmoi_config_set prompt.theme "agnoster" >/dev/null
+        _chezmoi_config_set prompt.theme "minimal" >/dev/null
         local out
         out=$(_chezmoi_config_get prompt.theme)
-        assert_eq "two" "$out" "un nouveau set remplace l'ancienne valeur (pas de doublon)"
+        assert_eq "minimal" "$out" "un nouveau set remplace l'ancienne valeur (pas de doublon)"
     )
 }
 
