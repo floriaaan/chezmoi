@@ -433,3 +433,29 @@ test_prompt_update_from_old_version_same_session() {
     assert_not_match "not found|introuvable" "$out" "mise à jour en cours de session: aucune erreur"
     assert_match "pc=_build_ps1;_z_add;_chezmoi_history_sync;_prompt_ready" "$out" "mise à jour en cours de session: accroche finale ajoutée"
 }
+
+test_prompt_readonly_prompt_command() {
+    local out
+    out=$(printf 'true\necho "ps1=$PS1"\n' | _prompt_bash_session "readonly PROMPT_COMMAND='echo AUDIT'" "" 1)
+    assert_match "ps1=.*❯" "$out" "PROMPT_COMMAND en lecture seule: prompt fixe"
+    assert_not_match "readonly variable|lecture seule" "$out" "PROMPT_COMMAND en lecture seule: aucune erreur affichée"
+}
+
+test_prompt_folder_that_looks_like_a_bare_repo() {
+    (
+        _prompt_depot_decale
+        mkdir sub; : > sub/HEAD; : > sub/objects
+        cd sub || exit 1
+        _git_refresh
+        assert_eq main "$_git_branch" "dossier contenant HEAD et objects: la branche reste affichée"
+    )
+}
+
+test_prompt_battery_macos_discharging() {
+    (
+        pmset() { echo " -InternalBattery-0 (id=1)	80%; $etat; 3:00 remaining present: true"; }
+        local etat
+        etat="discharging"; assert_match "Discharging" "$(_battery_read_macos)" "batterie macOS: en décharge"
+        etat="charging"; assert_match "	Charging" "$(_battery_read_macos)" "batterie macOS: en charge"
+    )
+}

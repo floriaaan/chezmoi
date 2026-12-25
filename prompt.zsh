@@ -134,8 +134,8 @@ _git_ahead=""
 _git_behind=""
 _GIT_STATUS_V2=1
 
-## Le prompt lance git tout seul, dès l'entrée dans un dossier : les réglages du dépôt qui désignent
-## un programme à exécuter (fsmonitor, hooks) sont neutralisés pour ces appels-là uniquement.
+## Le prompt lance git tout seul, dès l'entrée dans un dossier : fsmonitor et hooks du dépôt sont
+## neutralisés pour ces appels-là uniquement.
 ## GIT_OPTIONAL_LOCKS=0 : "git status" verrouillerait sinon l'index à chaque prompt, et ferait échouer
 ## un "git add" lancé au même moment dans un autre terminal ou un éditeur.
 ## GIT_ALLOW_PROTOCOL=none : jamais de téléchargement (clone partiel), ni du programme qu'il désigne.
@@ -154,7 +154,7 @@ _prompt_in_git_repo() {
     while [ -n "$d" ]; do
         [ -e "$d/.git" ] && return 0
         if [ "${d##*/}" != ".git" ] && { [ -e "$d/HEAD" ] || [ -L "$d/HEAD" ]; } \
-            && { [ -e "$d/objects" ] || [ -e "$d/commondir" ]; }; then
+            && { [ -e "$d/commondir" ] || { [ -e "$d/objects" ] && [ -e "$d/refs" ]; }; }; then
             return 1
         fi
         d="${d%/*}"
@@ -285,7 +285,7 @@ _battery_read_macos() {
     pct=$(printf '%s' "$line" | grep -oE '[0-9]+%' | head -n1 | tr -d '%')
     [ -z "$pct" ] && return 1
     bstatus="Discharging"
-    printf '%s' "$line" | grep -qi 'charging' && bstatus="Charging"
+    printf '%s' "$line" | grep -qiE '; *charging' && bstatus="Charging"
     printf '%s\t%s' "$pct" "$bstatus"
 }
 

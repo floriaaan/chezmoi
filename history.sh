@@ -46,10 +46,10 @@ else
         history -r
     }
     ## Un ";" final déjà présent donnerait ";;" : erreur de syntaxe à chaque prompt.
-    PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"
+    { PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"; } 2>/dev/null
     case ";${PROMPT_COMMAND};" in
         *";_chezmoi_history_sync;"*) ;;
-        *) PROMPT_COMMAND="${PROMPT_COMMAND}${PROMPT_COMMAND:+;}_chezmoi_history_sync" ;;
+        *) { PROMPT_COMMAND="${PROMPT_COMMAND}${PROMPT_COMMAND:+;}_chezmoi_history_sync"; } 2>/dev/null ;;
     esac
 
     if [[ $- == *i* ]]; then

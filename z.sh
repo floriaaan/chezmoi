@@ -165,10 +165,10 @@ if [ -n "$ZSH_VERSION" ]; then
     add-zsh-hook zshexit _z_flush
 else
     ## Un ";" final déjà présent donnerait ";;" : erreur de syntaxe à chaque prompt.
-    PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"
+    { PROMPT_COMMAND="${PROMPT_COMMAND%"${PROMPT_COMMAND##*[!;[:space:]]}"}"; } 2>/dev/null
     case ";${PROMPT_COMMAND};" in
         *";_z_add;"*) ;;
-        *) PROMPT_COMMAND="_z_add${PROMPT_COMMAND:+;}${PROMPT_COMMAND}" ;;
+        *) { PROMPT_COMMAND="_z_add${PROMPT_COMMAND:+;}${PROMPT_COMMAND}"; } 2>/dev/null ;;
     esac
     ## Un trap EXIT déjà posé par l'utilisateur est laissé en place.
     case "$-" in *i*) [ -n "$(trap -p EXIT)" ] || trap _z_flush EXIT ;; esac
