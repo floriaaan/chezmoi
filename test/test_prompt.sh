@@ -17,7 +17,7 @@ test_prompt_path_truncates_on_segment_boundary() {
     (
         _PROMPT_PATH_MAXLEN=25
         local out
-        out=$(_prompt_truncate_path "~/dev/linkt/cockpit/src/components/shared")
+        out=$(_prompt_truncate_path "~/dev/monde/atelier/src/components/shared")
         assert_eq "…/src/components/shared" "$out" "chemin long: tronqué sur segments entiers, plus grand suffixe tenant dans la limite"
     )
 }
@@ -35,7 +35,7 @@ test_prompt_path_never_exceeds_maxlen_when_possible() {
     (
         _PROMPT_PATH_MAXLEN=40
         local out
-        out=$(_prompt_truncate_path "~/dev/linkt/cockpit/src/components/shared")
+        out=$(_prompt_truncate_path "~/dev/monde/atelier/src/components/shared")
         assert_success "résultat tient dans la limite quand c'est possible" -- test "${#out}" -le 40
     )
 }
