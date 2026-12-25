@@ -52,7 +52,7 @@ _gtag_tree() {
     local filter="$1" all_tags t
     local -a l_prod l_rc l_dev
     l_prod=(); l_rc=(); l_dev=()
-    all_tags=$(git tag -l | sort -V)
+    all_tags=$(git tag --no-column -l | sort -V)
 
     if [ -z "$all_tags" ]; then
         printf "%b\n" "${_GTAG_ERR}gtag: aucun tag trouvé${_GTAG_RESET}"
@@ -161,7 +161,8 @@ gtag() {
     ## Tags connus = locaux + ceux d'origin, lus sans rien modifier en local : un collègue a pu en
     ## pousser depuis le dernier fetch.
     local tags distants="" major_n minor_n patch_n last_tag
-    tags=$(git tag -l)
+    tags=$(git tag --no-column -l)
+    printf "%b\n" "${_GTAG_INFO}gtag: lecture des tags d'origin…${_GTAG_RESET}" >&2
     if distants=$(git ls-remote --tags --refs origin 2>/dev/null </dev/null); then
         distants=$(printf '%s\n' "$distants" | sed 's|^.*refs/tags/||')
         tags="${tags}"$'\n'"${distants}"

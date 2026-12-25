@@ -175,3 +175,11 @@ test_gtag_replace_only_after_yes_and_restored_on_push_failure() {
         assert_eq "$avant" "$(git rev-parse 1.0.1-dev)" "envoi raté: ancien tag local remis"
     )
 }
+
+test_gtag_ignores_column_setting() {
+    (
+        _gtag_depot v1.4.2 9.9.9
+        git config column.ui always
+        assert_match "'9\.9\.10'" "$(gtag patch --dry-run 2>/dev/null)" "column.ui=always ne trouble pas la lecture des tags"
+    )
+}
