@@ -309,7 +309,7 @@ _ssh_serveur() {
     printf '%s\n' "alias maison='echo maison'" "alias grep='grep --couleur-serveur'" 'export VU=oui' > "$HOME_SERVEUR/$rc"
     _SSH_CHEZMOI_SHELL="$shell_distant"
     b64=$(_ssh_build_payload | base64 | tr -d '\n')
-    printf '%s\n' 'alias maison' 'alias ga' 'echo "vu=$VU"' 'echo "zdotdir=[$ZDOTDIR]"' 'typeset -f gtag | command grep -c couleur-serveur' \
+    printf '%s\n' 'alias maison' 'alias ga' 'echo "vu=$VU"' 'echo "zdotdir=[$ZDOTDIR]"' 'maison sortie-$((40 + 2))' 'typeset -f gtag | command grep -c couleur-serveur' \
         | HOME="$HOME_SERVEUR" TMPDIR="$HOME_SERVEUR" sh -c "$(_ssh_remote_command "$shell_distant" "$b64")" 2>&1
 }
 
@@ -323,6 +323,7 @@ test_ssh_remote_keeps_server_settings() {
             assert_match "echo maison" "$out" "$s distant: alias du serveur conservés"
             assert_match "git add" "$out" "$s distant: alias chezmoi présents"
             assert_match "vu=oui" "$out" "$s distant: ~/$rc chargé"
+            assert_match "maison sortie-42" "$out" "$s distant: les alias s'exécutent vraiment"
             assert_match "(^|[^0-9])0([^0-9]|$)" "$(printf '%s\n' "$out" | tail -n 3)" "$s distant: un alias grep du serveur n'entre pas dans nos fonctions"
         )
         (

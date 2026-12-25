@@ -118,10 +118,13 @@ _ssh_cache_set() {
     local host="$1" etat="$2" tmp   # "status" est réservé par zsh
     [ "$_SSH_CHEZMOI_CACHE_TTL" -gt 0 ] || return 0
     mkdir -p "$(dirname "$_SSH_CHEZMOI_CACHE_FILE")" 2>/dev/null
-    tmp=$(mktemp) || return 1
-    [ -f "$_SSH_CHEZMOI_CACHE_FILE" ] && awk -F'\t' -v h="$host" '$1 != h' "$_SSH_CHEZMOI_CACHE_FILE" > "$tmp"
-    printf '%s\t%s\t%s\n' "$host" "$etat" "$(date +%s)" >> "$tmp"
-    mv "$tmp" "$_SSH_CHEZMOI_CACHE_FILE"
+    tmp=$(mktemp "$_SSH_CHEZMOI_CACHE_FILE.XXXXXX") || return 1
+    [ -f "$_SSH_CHEZMOI_CACHE_FILE" ] && awk -F'\t' -v h="$host" '$1 != h' "$_SSH_CHEZMOI_CACHE_FILE" >| "$tmp"
+    if printf '%s\t%s\t%s\n' "$host" "$etat" "$(date +%s)" >> "$tmp"; then
+        mv -f "$tmp" "$_SSH_CHEZMOI_CACHE_FILE"
+    else
+        rm -f "$tmp"
+    fi
 }
 
 ## Contenu des fichiers donnés après $2, allégé pour le voyage : sans commentaires, et sans les
@@ -171,8 +174,8 @@ _ssh_prompt_segments_sanitize() {
     printf '%s' "$out"
 }
 
-## Charge les réglages du compte distant (~/.bashrc) avant ceux de chezmoi, comme une connexion ssh
-## normale. CHEZMOI_SSH_NO_BASHRC=1 (posé en local) : ne charge que chezmoi, comme avant la 1.11.1.
+## Charge le ~/.bashrc du compte distant avant la configuration de chezmoi (pas son ~/.bash_profile,
+## que seule une connexion ssh normale lit). CHEZMOI_SSH_NO_BASHRC=1 (posé en local) : ne charge que chezmoi, comme avant la 1.11.1.
 ## Les alias du serveur sont ensuite suspendus le temps de définir les fonctions embarquées : bash
 ## remplacerait sinon les mots "grep", "git"... dans leur corps.
 _ssh_remote_prelude() {
