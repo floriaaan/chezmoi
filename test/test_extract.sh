@@ -225,3 +225,15 @@ test_extract_odd_names_and_merge() {
         assert_eq garde "$(cat d/a_moi)" "le reste du dossier est conservé"
     )
 }
+
+test_extract_symlinked_folder_not_replaced_silently() {
+    (
+        cd "$(mktemp -d)" || exit 1
+        mkdir src src/data ailleurs ici
+        echo x > src/data/f
+        (cd src && tar -cf ../a.tar data)
+        ln -s ../ailleurs ici/data
+        (cd ici && extract ../a.tar </dev/null >/dev/null 2>&1)
+        assert_success "lien vers un dossier: gardé sans accord" -- test -L ici/data
+    )
+}

@@ -106,9 +106,10 @@ _extract_check_existing() {
     _EXTRACT_REPLACE=0
     [ -n "$(ls -A "$dir" 2>/dev/null)" ] || return 0
     while IFS= read -r entree; do
+        entree="${entree%/}"
         [ -n "$entree" ] || continue
         [ -e "$dir/$entree" ] || [ -L "$dir/$entree" ] || continue
-        [ -d "$dir/$entree" ] && continue   # dossier déjà là : l'archive s'y ajoute, rien n'est perdu
+        [ -d "$dir/$entree" ] && [ ! -L "$dir/$entree" ] && continue   # dossier déjà là : l'archive s'y ajoute, rien n'est perdu
         n=$((n + 1))
         [ "$n" -le 5 ] && exemples="${exemples}  ${entree//[[:cntrl:]]/?}"$'\n'
     done <<< "$contenu"
@@ -124,7 +125,12 @@ _extract_check_existing() {
 _extract_run() {
     local archive="$1" dir="$2" nom
     local -a force
+    ## Sans accord, 7z et unrar gardent l'existant plutôt que de poser une question que personne ne verrait.
     force=()
+    case "$archive" in
+        *.7z)  force=(-aos) ;;
+        *.rar) force=(-o-) ;;
+    esac
     if [ "$3" = 1 ]; then
         case "$archive" in
             *.zip) force=(-o) ;;
