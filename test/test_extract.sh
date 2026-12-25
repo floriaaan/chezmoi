@@ -157,7 +157,7 @@ test_compress_missing_dest_fails() {
 ## Archives de chaque format contenant "é'\"$x.txt" (nouveau), à extraire là où il existe déjà.
 test_extract_asks_before_replacing_every_format() {
     (
-        local work fmt nom
+        local work fmt nom langue
         nom="é \$x.txt"
         work=$(mktemp -d)
         cd "$work" || exit 1
@@ -172,7 +172,11 @@ test_extract_asks_before_replacing_every_format() {
             (cd src && compress "../a.$fmt" "$nom" >/dev/null)
             mkdir "ici.$fmt"
             echo original > "ici.$fmt/$nom"
-            assert_match "seraient remplacés" "$(cd "ici.$fmt" && printf 'n\n' | LC_ALL=C extract "../a.$fmt" 2>&1)" "$fmt: prévient avant de remplacer (accents compris)"
+            ## tar affiche les accents en octal si la langue est "C" : cas le plus difficile. unzip, lui,
+            ## extrait alors sous un autre nom ("#U00e9"), donc sans rien remplacer.
+            langue=C
+            [ "$fmt" = zip ] && langue="${LC_ALL:-${LANG:-C.UTF-8}}"
+            assert_match "seraient remplacés" "$(cd "ici.$fmt" && printf 'n\n' | LC_ALL="$langue" extract "../a.$fmt" 2>&1)" "$fmt: prévient avant de remplacer (accents compris)"
             assert_eq original "$(cat "ici.$fmt/$nom")" "$fmt: refus = fichier intact"
             (cd "ici.$fmt" && extract "../a.$fmt" . </dev/null >/dev/null 2>&1)
             assert_eq original "$(cat "ici.$fmt/$nom")" "$fmt: pas de réponse possible = fichier intact"

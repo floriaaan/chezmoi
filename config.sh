@@ -120,8 +120,9 @@ _chezmoi_config_apply() {
         prompt.theme)    CHEZMOI_PROMPT_THEME="$val" ;;
         prompt.segments) CHEZMOI_PROMPT_SEGMENTS="$val" ;;
         ssh.modules)     _SSH_CHEZMOI_MODULES="$val" ;;
-        # shellcheck disable=SC2034  # lue par chezmoi.sh
-        modules.disabled) CHEZMOI_MODULES_DISABLED="$val" ;;
+        modules.disabled)
+            # shellcheck disable=SC2034  # lue par chezmoi.sh
+            CHEZMOI_MODULES_DISABLED="$val" ;;
     esac
 }
 
