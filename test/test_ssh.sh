@@ -382,3 +382,13 @@ test_ssh_unreachable_host_not_cached() {
         assert_eq "" "$(_ssh_cache_get hote)" "hôte injoignable: rien en cache"
     )
 }
+
+test_ssh_payload_of_every_theme_within_standard() {
+    (
+        local theme
+        for theme in default minimal agnoster floriaaan; do
+            CHEZMOI_PROMPT_THEME="$theme"
+            assert_success "thème $theme: charge sous la limite de STANDARDS.md (22630 octets)" -- test "$(_ssh_build_payload | wc -c)" -le 22630
+        done
+    )
+}

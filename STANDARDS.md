@@ -44,4 +44,4 @@ Mesurée sur une machine Linux ; comparer avant/après sur la même machine.
 - zsh réserve `path`, `status` et `functions` ; il ne connaît ni `${!tableau[@]}` ni `PROMPT_COMMAND` (utiliser `add-zsh-hook precmd`).
 - `emulate` n'existe que sous zsh : écrire `[ -n "$ZSH_VERSION" ] && emulate -L bash`.
 - Dans le prompt, éviter `$(...)` : un processus de plus à chaque affichage. Rendre le résultat dans une variable.
-- Les commentaires sont retirés de ce qui part par ssh : ils peuvent être aussi longs que nécessaire, mais pas de ligne commençant par `#` dans un texte multi-ligne.
+- Les commentaires sont retirés de ce qui part par ssh : ils peuvent être aussi longs que nécessaire, mais pas de ligne commençant par `#` dans un texte multi-ligne. L'indentation est retirée aussi.

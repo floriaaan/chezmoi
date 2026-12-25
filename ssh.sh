@@ -127,7 +127,7 @@ _ssh_cache_set() {
     fi
 }
 
-## Contenu des fichiers donnés après $2, allégé pour le voyage : sans commentaires, et sans les
+## Contenu des fichiers donnés après $2, allégé pour le voyage : sans commentaires ni indentation, et sans les
 ## thèmes autres que $2, délimités dans prompt.sh/.zsh par "## chezmoi:theme-begin <nom>" et
 ## "## chezmoi:theme-end <nom>". Un seul awk pour tous les fichiers.
 _ssh_prompt_filter_theme() {
@@ -136,7 +136,7 @@ _ssh_prompt_filter_theme() {
     awk -v theme="$theme" '
         /^## chezmoi:theme-begin / { skip = ($3 != theme); next }
         /^## chezmoi:theme-end /   { skip = 0; next }
-        !skip && !/^[[:space:]]*#/ && NF
+        !skip && !/^[[:space:]]*#/ && NF { sub(/^[[:space:]]+/, ""); print }
     ' "$file" "$@"
 }
 
