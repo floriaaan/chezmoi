@@ -316,3 +316,14 @@ test_config_file_wins_over_preset_variable_but_absent_key_keeps_it() {
         assert_eq default "$CHEZMOI_PROMPT_THEME" "'config unset' revient au défaut"
     )
 }
+
+test_config_set_unknown_theme_refused() {
+    (
+        CHEZMOI_CONFIG_DIR=$(mktemp -d)
+        CHEZMOI_CONFIG_FILE="$CHEZMOI_CONFIG_DIR/config"
+        _chezmoi_config_set prompt.theme minimal >/dev/null
+        assert_failure "thème inconnu refusé" -- _chezmoi_config_set prompt.theme minimla
+        assert_eq minimal "$(_chezmoi_config_get prompt.theme)" "thème inconnu: le précédent est conservé"
+        assert_success "liste libre toujours acceptée" -- _chezmoi_config_set prompt.segments "time dir"
+    )
+}

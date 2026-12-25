@@ -178,6 +178,14 @@ _chezmoi_config_set() {
         done
         return 0
     fi
+    choices="$(_chezmoi_config_choices "$key")"
+    case " $choices " in
+        "  "|*" $val "*) ;;
+        *)
+            printf "%b\n" "${_CONFIG_ERR}chezmoi config: valeur inconnue '${val}' pour ${key} (choix: ${choices})${_CONFIG_RESET}" >&2
+            return 1
+            ;;
+    esac
     mkdir -p "$CHEZMOI_CONFIG_DIR"
     tmp=$(mktemp) || return 1
     [ -f "$CHEZMOI_CONFIG_FILE" ] && grep -v "^${key}=" "$CHEZMOI_CONFIG_FILE" > "$tmp"
